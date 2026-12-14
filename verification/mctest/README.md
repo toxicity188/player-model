@@ -36,4 +36,4 @@ The scenario checks 62 display UUIDs on pm_player and 68 on pm_steve, then verif
 
 Run `java verification/CapeComparison.java` from the repository root after integration. It compares three 1280×720 PNG pairs at the fixed camera, checks the cape edge with and without chest armor, tests flutter and removal, and compares separate bands for each slot against pm-plain. Inspect pm-pumpkin, pm-skull, pm-elytra, pm-combination and pm-reloaded manually. The reference dummy uses the original SkinData.cape implementation with the visibility gate bypassed because ProfiledDummy does not implement Profiled.
 
-Use `node verification/mctest/control.mjs pm=spawn "pm=equip chest leather" "pm=dye chest #FF3761" pm=info displays pm=remove` to inspect individual steps after pack acceptance. See the [command reference](../../README.md#bettermodel-직접-테스트).
+Use `node verification/mctest/control.mjs pm=spawn "pm=equip chest leather" "pm=dye chest #FF3761" pm=info displays pm=remove` to inspect individual steps after pack acceptance. See the [command reference](../gallery.md#bettermodel-직접-테스트).

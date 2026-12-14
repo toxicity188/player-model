@@ -60,7 +60,7 @@ node verification/mctest/control.mjs motion
 
 ## BetterModel 직접 연동
 
-기존 수동 갤러리와 `Reference` 비교 장면을 유지했다. [명령어와 외부 에셋](../README.md#bettermodel-직접-테스트)은 별도 `/pmtest` 경로에서 동작한다. BetterModel 본체와 PlayerModel 라이브러리는 변경하지 않았다.
+기존 수동 갤러리와 `Reference` 비교 장면을 유지했다. [명령어와 외부 에셋](gallery.md#bettermodel-직접-테스트)은 별도 `/pmtest` 경로에서 동작한다. BetterModel 본체와 PlayerModel 라이브러리는 변경하지 않았다.
 
 ### 확인한 호출 경로와 이식 지점
 
@@ -360,7 +360,7 @@ node verification/mctest/control.mjs connect key=f1 capture
 
 ### API와 호환성
 
-* [등록 예제](../README.md#equipment-textures-and-trims)처럼 `PlayerModel.Builder.texture`, `trimTexture`, `trimPalette`를 호출한다. 팔레트는 전체 빌드에서 공유한다. 등록한 재질, 트림, 팔레트 조합은 팩 교체 없이 선택할 수 있다. 새 이미지를 추가하면 팩을 다시 빌드한다.
+* [등록 예제](../docs/equipment.md#equipment-textures-and-trims)처럼 `PlayerModel.Builder.texture`, `trimTexture`, `trimPalette`를 호출한다. 팔레트는 전체 빌드에서 공유한다. 등록한 재질, 트림, 팔레트 조합은 팩 교체 없이 선택할 수 있다. 새 이미지를 추가하면 팩을 다시 빌드한다.
 * BBModel 텍스처 이름 `trim.0.border.png`는 해당 에셋 네임스페이스의 선택적 `border` 마스크다. 모델에서 0번을 사용하는 슬롯에 적용한다. 면에는 기본 이미지를 지정한다. 외부 등록은 슬롯별로 할 수 있다. UV 종횡비를 검사하며 그림 자체의 배치는 작성자가 맞춘다.
 * `EquipmentData.Builder.texture`가 없으면 기존 CMD를 유지한다. 재질을 지정하면 문자열 2번에 키를 넣고 트림이 없으면 1번에 빈 문자열을 넣는다. 기존 5인자 생성자는 유지했다. 레코드 패턴과 리플렉션 사용자는 여섯 번째 컴포넌트 `texture`를 반영해야 한다. 단일 텍스처 BBModel은 공통 출력 순서와 합성 형식 때문에 모델 경로 해시가 달라질 수 있다.
 * `SkinPreset`, bone tag, `CubeRotationGroups`, 12관절과 별도 날개, 팔레트 1–8번 및 추가 염색 9번 이후 계약을 유지했다. BetterModel은 기존 비교 장면에만 사용했다. 엔진에 직접 주입하지 않았다.
@@ -450,7 +450,7 @@ BetterModel 로컬 저장소의 v3 커밋 `97db4856a3aaaa2000b4e99cfc8ea32dd2334
 
 ## 이전 패키지와 파서 리팩토링 검증
 
-공개 진입점 `PlayerModel`은 유지했다. 기존 단일 패키지에서 이동한 타입은 [패키지 이관표](../README.md#package-migration)에 따라 import를 고치고 다시 컴파일해야 한다. 기존 소비자 바이너리와 호환되지 않는다. 좌표와 버전은 바꾸지 않았다.
+공개 진입점 `PlayerModel`은 유지했다. 기존 단일 패키지에서 이동한 타입은 [패키지 이관표](../docs/README.md#public-packages)에 따라 import를 고치고 다시 컴파일해야 한다. 기존 소비자 바이너리와 호환되지 않는다. 좌표와 버전은 바꾸지 않았다.
 
 BetterModel v3의 `api/src/main/java/kr/toxicity/model/api/data/raw`에서 `ModelData`, `ModelGroup`, `ModelOutliner`의 역할 분리를 참고했다. 아래 표의 커밋을 로컬에서 확인했다. `blockbench.data.BlockbenchData`가 4.x 인라인 그룹과 5.x UUID 참조를 해석한다. 숨긴 그룹도 참조 중복을 검사한다. 바닐라 장비 정의와 다운로드 메타데이터는 Gson으로 레코드에 바인딩한다. 출력 JSON과 CMD 구성 방식은 유지했다.
 
