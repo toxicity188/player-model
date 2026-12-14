@@ -2,6 +2,38 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## BetterModel 직접 연동
+
+기존 수동 갤러리와 `Reference` 비교 장면을 유지했다. [명령어와 외부 에셋](../README.md#bettermodel-직접-테스트)은 별도 `/pmtest` 경로에서 동작한다. BetterModel 본체와 PlayerModel 라이브러리는 변경하지 않았다.
+
+### 확인한 호출 경로와 이식 지점
+
+실행 기준은 [3.8.0](https://github.com/toxicity188/BetterModel/tree/af59125f8f9f49b734562deda1418b6adc7b9212)이다. 기본 [v3](https://github.com/toxicity188/BetterModel/tree/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f)와 [v3-dev](https://github.com/toxicity188/BetterModel/tree/19048a6af748c8cb8b682e72dbd1fef8604d38b7)의 소스도 대조했다. 두 브랜치에서 모델 빌드와 텍스처 인덱싱이 바뀌었지만 `BoneTag`, `BoneTagRegistry`, `BoneItemMapper`, `BoneRenderContext`, `ModelAssetsEvent`, `PackZipper` 계약은 동일했다. 개발 브랜치 바이너리는 실행하지 않았다.
+
+1. [PlayerTag](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerTag.java)는 플러그인 활성화 때 전용 태그 전체의 중복을 먼저 검사한다. `BoneTagRegistry.addTag`는 중복 예외를 던지기 전에 기존 항목을 덮어쓴다. `pm{skin|head|chest|legs|feet}{PlayerLimb.tag()}` 60개와 `pmwingleft`, `pmwingright`를 등록한다. 예를 들어 흉부 관절의 스킨은 `pmskinpc`, 흉갑은 `pmchestpc`다. [pm_player.bbmodel](../test-plugin/src/main/resources/pm_player.bbmodel)은 기존 gallery_rig의 피벗과 세 애니메이션을 사용한다. 12개 관절마다 같은 피벗에 자식 5개를 둔다.
+2. [PlayerAssets](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerAssets.java)는 외부 입력을 모아 Gson 주입, 독립 네임스페이스 `pmtest`, 경로 난독화, `FREE` 회전을 적용한다. 버전별 바닐라 편집본이 있으면 `VanillaAssets.extract()`와 `of()`를 쓴다. 디렉터리 검색, 교체 재질, 트림, 팔레트는 라이브러리 빌더에 위임한다. 다른 팩과 네임스페이스를 공유하려면 소유자의 세 경로 할당기를 `naming(...)`으로 전달한다.
+3. [PackBridge](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PackBridge.java)는 `BetterModelPlugin.kt`의 첫 `ServerLoadEvent` 전에 구독한다. `reload`가 만든 `PackZipper`의 기본 `assets()`에 `PluginStartReloadEvent`에서 바이트 공급자를 등록한다. `ModelManagerImpl.importModels`는 `ModelAssetsEvent(PLAYER)`를 발행한 뒤 모델을 병렬로 파싱한다. 이때 `ModelAsset.of`로 리그를 추가한다. `ModelImporter.BBMODEL`과 `BoneName.of`가 태그를 해석하고 `toRenderer`와 `RendererGroup`이 `toItemMapper()`로 실제 매퍼를 선택한다.
+4. 시작 시 `PluginEndReloadEvent`, 수동 리로드 시 `BetterModel.platform().reload()`의 성공 결과에서 `BetterModel.limb`의 매퍼 62개와 `PackResult.stream()`의 모든 PlayerModel 경로·바이트를 검사한다. 3.8.0에서 시작 이벤트와 에셋 수집은 리로드 호출 스레드에서 동기적으로 실행된다. 검증된 항목만 클라이언트 버전에 맞는 메타데이터와 묶어 루프백에서 추가 팩으로 전송한다. 기존 갤러리의 ZIP 조합 경로는 별개다.
+5. [Preview](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/Preview.java)는 `ModelRenderer.create(location)`으로 `DummyTracker`를 생성한다. `pipeline`에서 만든 `RenderedBone`은 최초 생성과 `Tracker`의 `completeContext` 완료 시 매퍼를 호출한다. 같은 좌표의 더미도 구분하도록 `BoneRenderContext.source()`의 객체 동일성으로 아이템을 조회한다. [GalleryPlugin.item](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java)은 모델 키, CMD 네 목록, 광택을 적용한다. 변경한 슬롯의 스택만 다시 만들어 캐시에 넣고 `TrackerUpdateAction.itemMapping()`으로 갱신한다. 매 프레임 인코딩이나 컴파일은 없다.
+6. [PlayerState](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerState.java)는 Paper 상태를 주 스레드에서 읽고 스킨을 비동기로 가져온다. [Integration](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/Integration.java)은 명령, 자동완성, 메인 스레드 반영 및 정리를 담당한다. 더 늦게 내린 스킨·슬롯 변경을 이전 비동기 응답이 덮어쓰지 않도록 한다.
+
+### 검증 결과
+
+* `./gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --offline --no-configuration-cache --rerun-tasks` 통과. 1.21.4, 26.3, 26.4 클라이언트 JAR을 사용했다. 라이브러리 32개와 플러그인 2개가 모두 통과했다. 새 단위 검사는 62개 태그의 피벗을 대조한다. 플러그인 JAR에서 리그, 재배치 Gson, BetterModel 선택 의존성과 로드 순서를 확인했다. IntelliJ로 연동 클래스 6개를 검사했다.
+* `node verification/consumer/verify.mjs`에서 일반·재배치 Java 21 소비자가 각각 1,608개 리소스를 확인했다. 기존 Shadow의 JOML Kotlin 메타데이터 중복 경고가 있었다.
+* [실행 절차](mctest/README.md#bettermodel-integration)에 따라 run-task Paper 26.3-277, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1, 1280×720, GUI 배율 2를 사용했다. `node verification/mctest/control.mjs integration`에서 명령 18종, 잘못된 슬롯 조합·팔레트·광택, 스킨, 초기화, 애니메이션과 장비 전환을 검증했다. 장비 Tab 목록도 실제 채팅창에서 확인했다.
+* [혼합 장비](evidence/integration/pm-mixed.png), [stride 1](evidence/integration/pm-stride.png), [stride 2](evidence/integration/pm-stride2.png), [레깅스만 해제](evidence/integration/pm-boots.png)에서 같은 표시 엔티티 UUID 62개가 유지됐다. 이 구간의 테스트 팩 로드는 한 번이다. 제거 및 성공한 리로드 뒤에는 표시 엔티티가 0개였다. 관전자 카메라의 발 위치가 바닥보다 낮아 생긴 가림을 눈높이 기준으로 보정했다.
+* 기본 3,354개 항목의 SHA-1은 `563908821f9ef0322dd09ec017b79e18e96278d2`다. 기본 리그와 충돌하는 `steve`를 거부한 뒤 같은 서버에서 [외부 장비](evidence/integration/pm-external.png) `pmprobe:nested/crest`를 등록했다. 3,357개 항목의 SHA-1은 `fe2e667e02c1b6c20beb401f374b32a854f49e19`다. 잘못된 BBModel로 리로드하면 기존 모델과 선택을 유지했다. 파일 제거 후 원래 해시를 복원했다. 기본·추가·복원 팩 모두 `SUCCESSFULLY_LOADED`를 확인했다. 두 실패 시나리오의 경고는 의도한 결과다.
+* [실제 착용 동기화](evidence/integration/pm-sync-final.png)에서 가죽 흉갑, `#FF3767`, sentry/gold, 강제 광택을 확인하고 임시 장비를 해제했다. 오프라인 플레이어는 UUID에 맞는 기본 스킨을 사용했다. 인증된 온라인 프로필의 원격 PNG 다운로드는 실서버에서 검증하지 않았다.
+* [외부 바닐라 정의와 팔레트](evidence/integration/pm-palette.png)는 26.4 JAR의 철 장비 정의와 금 팔레트를 테스트 폴더에 임시로 넣어 검증했다. `equip chest pmvanilla:custom`, `trim chest sentry pmpalette:custom`, `trim chest clear`가 모두 성공했다. 두 임시 파일은 제거했다.
+* 기존 갤러리 `paths` 10개 장면과 `ranger_stride`를 실행했다. 12개 관절이 움직였고 대응 레이어의 최대 오차는 0.0이었다. 기존 전체 장면과 다른 버전의 클라이언트는 이번에 재실행하지 않았다.
+
+### 엔진에 제안하는 API
+
+* 태그 등록 전 일괄 중복 확인과 소유자별 해제 핸들이 필요하다. 현재 같은 JVM에서 플러그인만 교체하면 전역 레지스트리에 이전 태그가 남는다. 에셋은 `/pmtest reload`로 갱신하고 플러그인 바이너리 교체 때는 서버를 재시작한다.
+* `BoneRenderContext`에 소비자별 상태를 연결할 수 있으면 별도 동일성 맵을 제거할 수 있다. 3.8.0은 빈 매핑 본에도 표시 엔티티를 생성한다. 대규모 이식 전 빈 슬롯의 지연 생성과 갱신 비용을 검토해야 한다.
+* 충돌을 반환하는 팩 추가 API와 모델·팩을 함께 사전 검증하고 교체하는 리로드 API가 유용하다. 현재 `PackAssets.add`는 기존 경로를 조용히 유지하고, 이벤트 버스는 예외를 던진 구독자를 제거한다. 테스트 플러그인은 경로별 검증과 별도 스냅샷으로 보호한다. BetterModel 자체의 전역 모델 교체까지 되돌릴 수는 없다.
+
 ## 버전과 회전 모드 분리
 
 기존에는 `PlayerModel.Builder.targetVersion`과 `VanillaAssets` 생성자·다운로더가 `checkVersion`에서 세 버전만 허용했다. `Pack.baseline`은 1.21.4 여부를 `Equipment.Compiler.baseline()`에 전달했다. `Blockbench`는 그 값으로 회전 분해 여부를 정했고, `Pack.geometry`는 그룹 회전을 `display.fixed`에만 기록했다. `Vanilla`도 1.21.4 여부로 트림 경로를 선택했다.

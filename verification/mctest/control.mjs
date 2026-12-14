@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -37,10 +38,117 @@ async function step(input) {
         case "key": return call("mc_key", { key: value });
         case "click": return call("mc_click_widget", { id: value });
         case "screen": return (await call("mc_snapshot")).screen;
+        case "accept": {
+            const snapshot = await call("mc_snapshot");
+            if (snapshot.screen?.simpleName !== "PackConfirmScreen") return;
+            const accept = snapshot.widgets.find(widget => widget.text === "Yes");
+            if (!accept) throw Error("No pack confirmation button");
+            return call("mc_click_widget", { id: accept.id });
+        }
         case "status": return call("mc_status");
+        case "pm": return call("mc_command", { command: "pmtest " + value, ticks: 16 });
+        case "type": return call("mc_type", { text: value });
+        case "displays": return call("mc_entities", { type: "minecraft:item_display", limit: 100 });
         case "quit": return call("mc_quit");
         default: return call("mc_command", { command: "playermodeltest " + input, ticks: 12 });
     }
+}
+
+async function integration(events) {
+    const command = async (args, expected) => {
+        const result = await call("mc_command", { command: "pmtest " + args, ticks: args === "reload" ? 60 : 12 });
+        const text = result.output.map(line => line.text).join("\n");
+        if (expected) assert.ok(text.includes(expected), args + " returned " + text);
+        return text;
+    };
+    const pack = async () => {
+        const offset = (await events()).length;
+        await command("pack");
+        await step("accept");
+        for (let i = 0; i < 80; i++) {
+            if ((await events()).slice(offset).includes("PMTest pack SUCCESSFULLY_LOADED")
+                && !(await step("status")).overlay) return;
+            await wait(500);
+        }
+        throw Error("PMTest pack was not loaded");
+    };
+    const ids = async () => (await step("displays")).entities.map(e => e.uuid).sort();
+    await step("classic");
+    await step("clear");
+    await pack();
+    await command("help", "/pmtest spawn");
+    await command("list", "pm_player");
+    await command("spawn pm_player", "skin=classic");
+    const initial = await ids();
+    assert.equal(initial.length, 62);
+    await command("skin ModelTester", "skin=ModelTester");
+    await command("sync", "skin=ModelTester");
+    await command("equip head rpg:aegis", "HEAD rpg:aegis");
+    await command("equip chest rpg:arcanist", "CHEST rpg:arcanist");
+    await command("equip legs diamond", "LEGS minecraft:diamond");
+    await command("equip feet gold", "FEET minecraft:gold");
+    await step("shot=pm-mixed");
+    await command("animate stride", "animation=stride");
+    await command("texture chest rpg:dusk", "texture=rpg:dusk");
+    await command("dye chest #FF3761", "dye=#FF3761");
+    await command("trim chest rpg:filigree gold", "trim=rpg:filigree/minecraft:gold");
+    await command("glint chest true", "CHEST rpg:arcanist glint=true");
+    await step("shot=pm-stride");
+    await wait(450);
+    await step("shot=pm-stride2");
+    await command("stop", "animation=-");
+    await command("equip feet elytra", "PMTest 오류");
+    await command("trim chest rpg:filigree missing", "PMTest 오류");
+    await command("glint chest maybe", "PMTest 오류");
+    await command("info", "FEET minecraft:gold");
+    assert.ok(!(await command("unequip legs", "FEET minecraft:gold")).includes("LEGS "));
+    await step("shot=pm-boots");
+    await command("reset", "skin=classic");
+    assert.deepEqual(await ids(), initial);
+    assert.equal((await events()).split("PMTest pack SUCCESSFULLY_LOADED").length, 2);
+    await command("remove", "제거 완료");
+    assert.deepEqual(await ids(), []);
+    console.log("Same 62 display UUIDs across edits, zero after remove");
+
+    const root = new URL("../../test-plugin/run/plugins/PlayerModelTest/player-assets/assets/pmprobe/", import.meta.url);
+    const equipment = new URL("equipment/", root);
+    const nested = new URL("nested/", equipment);
+    const file = new URL("crest.bbmodel", nested);
+    const reload = () => command("reload", "리로드 완료");
+    const conflict = new URL("../../models/steve.bbmodel", root);
+    await writeFile(conflict, await readFile(new URL("../../models/pm_player.bbmodel", root)), { flag: "wx" });
+    try {
+        await command("reload", "Duplicate BetterModel player steve");
+    } finally {
+        await unlink(conflict);
+    }
+    await mkdir(root); // Fail before touching a pre-existing namespace.
+    try {
+        await mkdir(equipment);
+        await mkdir(nested);
+        await writeFile(file, await readFile(new URL("rotations.bbmodel", import.meta.url)));
+        await reload();
+        await command("list", "pmprobe:nested/crest");
+        await pack();
+        await command("spawn", "skin=classic");
+        await command("equip head pmprobe:nested/crest", "HEAD pmprobe:nested/crest");
+        await step("shot=pm-external");
+        await writeFile(file, "{");
+        await command("reload", "PMTest 오류");
+        await command("info", "HEAD pmprobe:nested/crest");
+        assert.equal((await ids()).length, 62);
+    } finally {
+        await unlink(file);
+        for (const directory of [nested, equipment, root]) await rmdir(directory);
+        await reload();
+    }
+    assert.deepEqual(await ids(), []);
+    assert.ok(!(await command("list", "pm_player")).includes("pmprobe:"));
+    const hashes = [...(await events()).matchAll(/PMTest verified .+ SHA-1 ([a-f0-9]+)/g)].map(m => m[1]);
+    assert.equal(hashes.length, 2);
+    assert.notEqual(hashes[0], hashes[1]);
+    console.log("External and restored SHA-1", hashes);
+    await pack();
 }
 
 async function gallery(mode) {
@@ -52,12 +160,7 @@ async function gallery(mode) {
     if (status.state !== "in-world") await step("connect");
     await call("mc_window_resize", { width: 1280, height: 720 });
     await step("pack");
-    const snapshot = await call("mc_snapshot");
-    if (snapshot.screen?.simpleName === "PackConfirmScreen") {
-        const accept = snapshot.widgets.find(widget => widget.text === "Yes");
-        if (!accept) throw Error("No pack confirmation button");
-        await call("mc_click_widget", { id: accept.id });
-    }
+    await step("accept");
     const events = async () => (await readFile(log, "utf8")).slice(offset);
     for (let i = 0; i < 90; i++) {
         if ((await events()).includes("Gallery pack SUCCESSFULLY_LOADED")) break;
@@ -69,6 +172,7 @@ async function gallery(mode) {
     }
     if ((await step("status")).overlay) throw Error("Loading overlay still visible");
     await wait(1800);
+    if (mode === "integration") return integration(events);
     if (mode === "paths" || mode === "rotations") {
         const scenes = mode === "rotations" ? ["rotation_fixed", "rotation_left", "rotation_xyz"] : [
             "classic", "slim", "trim", "aegis_dusk", "rotation_fixed", "reference", "sentry",
@@ -160,7 +264,7 @@ async function gallery(mode) {
 
 try {
     for (const arg of process.argv.slice(2)) {
-        if (["capture", "rpg-capture", "motion", "paths", "rotations"].includes(arg)) {
+        if (["capture", "rpg-capture", "motion", "paths", "rotations", "integration"].includes(arg)) {
             await gallery(arg);
             continue;
         }

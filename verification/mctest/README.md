@@ -27,3 +27,11 @@ npm.cmd ci --prefix verification/mctest --ignore-scripts
 7. Run `node verification/mctest/control.mjs quit` and type `stop` in the Paper console. Inspect server and client logs for model, texture, pack and command errors. Compare the recorded SHA-1 and number of successful loads for the entire selection sequence. Different BetterModel configuration or assets can change the combined hash.
 
 The original 26.4 Paper experiment failed during BetterModel command registration. The pinned 26.3 server with ViaVersion is intentional. Do not open an existing 26.4 world on 26.3. The run task selects a separate `gallery263` world.
+
+## BetterModel integration
+
+Use the same isolated server and client as above. Keep BetterModel's default `steve` rig and the generated PlayerModel examples. Run `node verification/mctest/control.mjs connect key=f1 integration` from a fresh client or `node verification/mctest/control.mjs integration` when already connected with the HUD hidden.
+
+The scenario loads the gallery pack, clears its classic pose, adds the integration pack, and checks all 62 display UUIDs across runtime edits. It exercises the 18 commands, invalid inputs, slot removal, animation and cleanup. It temporarily creates `player-assets/models/steve.bbmodel` and `player-assets/assets/pmprobe/` under the test plugin. These names must be unused. The scenario tests a name conflict and a malformed model on purpose. Expect warnings for both. It removes its fixtures and reloads the original assets. Inspect `pm-mixed`, `pm-stride`, `pm-stride2`, `pm-boots` and `pm-external` in the screenshot directory.
+
+Use `node verification/mctest/control.mjs pm=spawn "pm=equip chest leather" "pm=dye chest #FF3761" pm=info displays pm=remove` to inspect individual steps after pack acceptance. See the [command reference](../../README.md#bettermodel-직접-테스트).

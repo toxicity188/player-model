@@ -2,6 +2,7 @@ package io.github.toxicity188.playermodel.demo;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.toxicity188.playermodel.PlayerModel;
+import io.github.toxicity188.playermodel.demo.integration.Integration;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
@@ -73,6 +74,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> ready = new HashSet<>();
     private final UUID packId = UUID.fromString("a6b7ebbd-4485-4130-9291-142298fd7b79");
     private HttpServer host;
+    private Integration integration;
     private final String version = System.getenv().getOrDefault("PLAYERMODEL_CLIENT", "26.4");
     private PlayerModel model;
     private PlayerModel baseline;
@@ -140,6 +142,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             host.start();
             getServer().getPluginManager().registerEvents(this, this);
             registerCommand("playermodeltest", (source, args) -> command(source.getSender(), args));
+            if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
+                try {
+                    integration = new Integration(this, host, version);
+                    registerCommand("pmtest", integration);
+                } catch (RuntimeException e) {
+                    getLogger().log(Level.SEVERE, "Cannot start /pmtest", e);
+                }
+            }
         } catch (Exception e) {
             getLogger().log(Level.SEVERE, "Cannot start gallery", e);
             getServer().getPluginManager().disablePlugin(this);
@@ -159,17 +169,22 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void publishPack() throws IOException, NoSuchAlgorithmException {
-        if (hash != null) return;
+    /** Returns metadata for the selected gallery client. */
+    public byte[] metadata() {
         var format = switch (version) {
             case "26.3" -> "[97,1]";
             case "26.4" -> "[104,0]";
             default -> throw new IllegalArgumentException("Unsupported gallery client " + version);
         };
+        var meta = "{\"pack\":{\"description\":\"PlayerModel\",\"min_format\":" + format + ",\"max_format\":" + format + "}}";
+        return meta.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void publishPack() throws IOException, NoSuchAlgorithmException {
+        if (hash != null) return;
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
-            var meta = "{\"pack\":{\"description\":\"PlayerModel\",\"min_format\":" + format + ",\"max_format\":" + format + "}}";
-            add(zip, "pack.mcmeta", meta.getBytes(StandardCharsets.UTF_8));
+            add(zip, "pack.mcmeta", metadata());
             for (var entry : model.resources()) add(zip, entry.path(), entry.bytes());
             for (var entry : baseline.resources()) add(zip, entry.path(), entry.bytes());
             var reference = getDataFolder().toPath().resolveSibling("BetterModel/build.zip");
@@ -196,7 +211,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private static void add(ZipOutputStream zip, String path, byte[] bytes) throws IOException {
+    /** Writes one deterministic ZIP entry without closing the pack. */
+    public static void add(ZipOutputStream zip, String path, byte[] bytes) throws IOException {
         var entry = new ZipEntry(path);
         entry.setTime(0);
         zip.putNextEntry(entry);
@@ -507,7 +523,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    static ItemStack item(ModelData data, boolean glint) {
+    /** Creates an independent Paper stack with all four CMD lists and explicit glint. */
+    public static ItemStack item(ModelData data, boolean glint) {
         var item = new ItemStack(Material.PAPER);
         item.editMeta(meta -> {
             meta.setItemModel(NamespacedKey.fromString(data.itemModel().toString()));
@@ -550,6 +567,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (integration != null) integration.close();
         clear();
         if (host != null) host.stop(0);
     }
