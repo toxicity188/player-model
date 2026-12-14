@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import static io.github.toxicity188.playermodel.pack.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.object;
 
 /**
  * Compiles skin presets and indexes their pixels.
@@ -100,9 +100,9 @@ public final class Skins {
             var tints = new JsonArray(pixels.size());
             for (int i = 0; i < pixels.size(); i++) {
                 elements.add(pixels.get(i).element(i));
-                tints.add(tint(i));
+                tints.add(pack.tint(i));
             }
-            return reference(pack.model(elements, white, List.of()), tints);
+            return pack.reference(pack.model(elements, white, List.of()), tints);
         }
 
         private Overlay overlay(Pixel pixel) {
@@ -114,6 +114,7 @@ public final class Skins {
     }
 
     private Part compile(Models cache, PlayerLimb limb, String name, SkinPreset preset) {
+        var pack = cache.pack;
         boolean head = limb == PlayerLimb.HEAD;
         boolean torso = limb.layer() == SkinLayer.JACKET;
         int width = preset.width();
@@ -171,16 +172,16 @@ public final class Skins {
                             surface.add(pixel);
                         } else {
                             var overlay = cache.overlays.computeIfAbsent(pixel, cache::overlay);
-                            var opaque = reference(overlay.opaque, index);
+                            var opaque = pack.reference(overlay.opaque, index);
                             if (binary) {
-                                models.add(object("type", "minecraft:condition", "property", "minecraft:custom_model_data",
-                                    "index", index - base, "on_true", opaque, "on_false", empty()));
+                                models.add(object("type", pack.minecraft("condition"), "property", pack.minecraft("custom_model_data"),
+                                    "index", index - base, "on_true", opaque, "on_false", pack.empty()));
                             } else {
                                 var entries = new JsonArray(2);
-                                entries.add(object("threshold", 1, "model", reference(overlay.translucent, index)));
+                                entries.add(object("threshold", 1, "model", pack.reference(overlay.translucent, index)));
                                 entries.add(object("threshold", 2, "model", opaque));
-                                models.add(object("type", "minecraft:range_dispatch", "property", "minecraft:custom_model_data",
-                                    "index", index - base, "fallback", empty(), "entries", entries));
+                                models.add(object("type", pack.minecraft("range_dispatch"), "property", pack.minecraft("custom_model_data"),
+                                    "index", index - base, "fallback", pack.empty(), "entries", entries));
                             }
                         }
                     }
@@ -191,7 +192,7 @@ public final class Skins {
                 models.add(cache.bases.computeIfAbsent(surface, cache::base));
             }
         }
-        var key = cache.pack.item("skin/" + name.toLowerCase(Locale.ROOT), composite(models));
+        var key = pack.item("skin/" + name.toLowerCase(Locale.ROOT), pack.composite(models));
         return new Part(key, pixels.stream().mapToInt(Integer::intValue).toArray(), base);
     }
 

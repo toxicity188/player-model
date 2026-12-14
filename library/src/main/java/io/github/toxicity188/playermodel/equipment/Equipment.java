@@ -1,5 +1,6 @@
 package io.github.toxicity188.playermodel.equipment;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.internal.Inputs;
@@ -16,6 +17,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +27,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 
-import static io.github.toxicity188.playermodel.pack.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.object;
 
 /**
  * Compiles equipment selectors and stores their runtime lookup table.
@@ -50,22 +52,27 @@ public final class Equipment {
     private static final Integer WHITE = 0xFFFFFF;
     private final Map<EquipmentSlot, Map<ResourceKey, Entry>> entries = new EnumMap<>(EquipmentSlot.class);
     private final Map<ResourceKey, List<Integer>> palettes;
+    private final Map<ResourceKey, Set<EquipmentSlot>> slots;
+    private final boolean omitMinecraftNamespace;
 
     public Equipment(Compiler compiler) {
+        omitMinecraftNamespace = compiler.pack.omitMinecraftNamespace;
         palettes = Map.copyOf(compiler.palettes);
+        var registered = new HashMap<ResourceKey, Set<EquipmentSlot>>();
         for (var slot : EquipmentSlot.values()) entries.put(slot, new HashMap<>());
         compiler.definitions.values().forEach(Definition::compile);
         var items = new TreeMap<String, ResourceKey>();
         compiler.items.forEach((path, cases) -> {
             var array = new JsonArray();
-            cases.forEach((key, model) -> array.add(object("when", key.toString(), "model", model)));
-            items.put(path, compiler.pack.item(path, select(0, array)));
+            cases.forEach((key, model) -> array.add(object("when", key.format(omitMinecraftNamespace), "model", model)));
+            items.put(path, compiler.pack.item(path, compiler.pack.select(0, array)));
         });
         compiler.definitions.forEach((key, definition) -> {
             var limbs = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
             var wings = new EnumMap<Wing, ModelData>(Wing.class);
             var colors = colors(definition.dyes, null, null);
-            var asset = key.asset.toString();
+            registered.computeIfAbsent(key.asset, ignored -> EnumSet.noneOf(EquipmentSlot.class)).add(key.slot);
+            var asset = key.asset.format(omitMinecraftNamespace);
             var strings = List.of(asset);
             Function<String, ModelData> model = path -> new ModelData(
                 items.get(path),
@@ -84,11 +91,31 @@ public final class Equipment {
                 Set.copyOf(definition.trims.keySet())
             ));
         });
+        registered.replaceAll((asset, values) -> Set.copyOf(values));
+        slots = Map.copyOf(registered);
     }
 
-    public CompiledParts lookup(EquipmentData selection) {
+    public Map<ResourceKey, Set<EquipmentSlot>> slots() {
+        return slots;
+    }
+
+    public Set<ResourceKey> textures(ResourceKey asset, EquipmentSlot slot) {
+        var entry = entries.get(slot).get(asset);
+        return entry == null ? Set.of() : entry.variants;
+    }
+
+    public Set<ResourceKey> trims(ResourceKey asset, EquipmentSlot slot) {
+        var entry = entries.get(slot).get(asset);
+        return entry == null ? Set.of() : entry.trims;
+    }
+
+    public Map<ResourceKey, List<Integer>> palettes() {
+        return palettes;
+    }
+
+    public @Nullable CompiledParts lookup(EquipmentData selection) {
         var entry = entries.get(selection.slot()).get(selection.asset());
-        if (entry == null) throw new IllegalArgumentException("Unknown equipment " + selection.asset() + " in " + selection.slot());
+        if (entry == null) return null;
         var variant = selection.texture();
         if (variant != null && !entry.variants.contains(variant)) {
             throw new IllegalArgumentException("Unknown texture " + variant + " on " + selection.asset() + " in " + selection.slot());
@@ -108,8 +135,9 @@ public final class Equipment {
         }
         var colors = colors(entry.dyes, selection.color(), palette);
         var pattern = selection.pattern();
-        var keys = variant != null ? List.of(entry.asset, Objects.toString(pattern, ""), variant.toString())
-            : pattern != null ? List.of(entry.asset, pattern.toString()) : List.of(entry.asset);
+        var trim = pattern == null ? "" : pattern.format(omitMinecraftNamespace);
+        var keys = variant != null ? List.of(entry.asset, trim, variant.format(omitMinecraftNamespace))
+            : pattern != null ? List.of(entry.asset, trim) : List.of(entry.asset);
         return new CompiledParts(replace(entry.defaults.parts(), keys, colors), replace(entry.defaults.wings(), keys, colors));
     }
 
@@ -147,6 +175,10 @@ public final class Equipment {
             this.pack = pack;
         }
 
+        public Gson gson() {
+            return pack.gson;
+        }
+
         public boolean baseline() {
             return pack.baseline;
         }
@@ -165,7 +197,7 @@ public final class Equipment {
                 if (textures.size() == 1) bindings.addProperty("particle", particle);
                 return pack.model(batch.elements(), bindings, batch.fixed());
             });
-            return reference(id, tint);
+            return pack.reference(id, tint);
         }
 
         public void palette(ResourceKey key, List<Integer> colors) {
@@ -284,10 +316,13 @@ public final class Equipment {
                     variants.forEach((variant, images) -> {
                         if (batches.stream().allMatch(batch -> Collections.disjoint(batch.bindings(), images.keySet()))) return;
                         var model = base(batches, layer, images);
-                        if (!defaults.equals(model)) cases.add(object("when", variant.toString(), "model", model));
+                        if (!defaults.equals(model)) {
+                            var value = variant.format(compiler.pack.omitMinecraftNamespace);
+                            cases.add(object("when", value, "model", model));
+                        }
                     });
                     if (!cases.isEmpty()) {
-                        var selector = select(2, cases);
+                        var selector = compiler.pack.select(2, cases);
                         selector.add("fallback", defaults);
                         models.add(selector);
                         continue;
@@ -302,7 +337,8 @@ public final class Equipment {
             }
             var path = ("equipment/" + key.slot + "/" + part).toLowerCase(Locale.ROOT);
             // Keep the original single-atlas composite and multi-binding model layouts.
-            var model = models.size() == 1 && layers.getFirst().images().size() > 1 ? models.get(0).getAsJsonObject() : composite(models);
+            var model = models.size() == 1 && layers.getFirst().images().size() > 1
+                ? models.get(0).getAsJsonObject() : compiler.pack.composite(models);
             compiler.items.computeIfAbsent(path, ignored -> new TreeMap<>()).put(key.asset, model);
             return path;
         }
@@ -317,7 +353,7 @@ public final class Equipment {
                 }
                 models.add(compiler.model(batch, images, tint));
             }
-            return models.size() == 1 ? models.get(0).getAsJsonObject() : composite(models);
+            return models.size() == 1 ? models.get(0).getAsJsonObject() : compiler.pack.composite(models);
         }
 
         private @Nullable JsonObject trimSelector(List<Geometry.Batch> batches) {
@@ -334,9 +370,12 @@ public final class Equipment {
                         texture.masks().forEach((shade, png) -> models.add(compiler.model(batch, Map.of(0, png), shade)));
                     }
                 });
-                if (!models.isEmpty()) cases.add(object("when", pattern.toString(), "model", composite(models)));
+                if (!models.isEmpty()) {
+                    var value = pattern.format(compiler.pack.omitMinecraftNamespace);
+                    cases.add(object("when", value, "model", compiler.pack.composite(models)));
+                }
             });
-            return cases.isEmpty() ? null : select(1, cases);
+            return cases.isEmpty() ? null : compiler.pack.select(1, cases);
         }
     }
 }

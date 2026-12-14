@@ -1,31 +1,42 @@
 package io.github.toxicity188.playermodel.vanilla;
 
+import com.google.gson.Gson;
 import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import java.util.zip.CRC32;
 import java.util.zip.ZipFile;
 
 /**
- * A versioned local source. A jar is read only while building, supplied arrays are copied immediately.
+ * A versioned local source. Archives are read on extraction or compilation. Supplied arrays are copied immediately.
  * No runtime network access is needed.
  *
  * @since 1.0.0
@@ -37,7 +48,7 @@ public final class VanillaAssets {
             + "trims/entity/humanoid(_leggings)?|trims/color_palettes|palettes/trim)/.+\\.png|textures/palettes/trim_base.png)"
     );
     private static final int ARCHIVE_LIMIT = 128 << 20;
-    final String version;
+    private final String version;
     private final @Nullable Path jar;
     private final Map<String, byte[]> files;
 
@@ -51,7 +62,10 @@ public final class VanillaAssets {
         String sha1
     ) {}
 
-    private record Metadata(Downloads downloads) {}
+    private record Metadata(
+        @Nullable String id,
+        Downloads downloads
+    ) {}
 
     private record Downloads(Client client) {}
 
@@ -122,6 +136,28 @@ public final class VanillaAssets {
     }
 
     /**
+     * Identifies the target profile.
+     *
+     * @return the exact game version
+     * @since 1.0.0
+     */
+    public @NotNull String version() {
+        return version;
+    }
+
+    /**
+     * Reads all supported equipment definitions, layers, wing textures, trim masks and palettes.
+     * Validates the complete selection before returning. Performs no downloads or filesystem writes.
+     *
+     * @return immutable snapshot sorted by original pack path, with unmodified file contents
+     * @throws IllegalArgumentException if the source cannot be read or its equipment is invalid
+     * @since 1.0.0
+     */
+    public @NotNull @Unmodifiable Map<String, PackResource> extract() {
+        return load(Inputs.DEFAULT_GSON).resources();
+    }
+
+    /**
      * Adds the source to a matching compiler.
      *
      * @param compiler destination
@@ -131,11 +167,17 @@ public final class VanillaAssets {
      */
     @ApiStatus.Internal
     public void compile(Equipment.Compiler compiler, String target) {
-        if (!target.equals(version)) throw new IllegalArgumentException("Client version mismatch");
-        new Vanilla(compiler, this);
+        if (!target.equals(version)) {
+            throw new IllegalArgumentException("Client version mismatch: expected " + target + ", got " + version);
+        }
+        load(compiler.gson()).compile(compiler);
     }
 
-    Map<String, byte[]> read() {
+    private Vanilla load(Gson gson) {
+        return new Vanilla(gson, version, read(gson));
+    }
+
+    private Map<String, byte[]> read(Gson gson) {
         if (jar == null) return files;
         var entries = new TreeMap<String, byte[]>();
         try (var zip = new ZipFile(jar.toFile())) {
@@ -143,7 +185,7 @@ public final class VanillaAssets {
             var info = zip.getEntry("version.json");
             if (info != null) {
                 try (var stream = zip.getInputStream(info)) {
-                    var id = Inputs.json(Inputs.read(stream, Inputs.LIMIT), ClientVersion.class).id();
+                    var id = gson.fromJson(Inputs.json(Inputs.read(stream, Inputs.LIMIT)), ClientVersion.class).id();
                     if (!version.equals(id)) throw new IOException("Expected " + version + ", got " + id);
                 }
             }
@@ -160,6 +202,9 @@ public final class VanillaAssets {
                 try (var stream = zip.getInputStream(entry)) {
                     var bytes = Inputs.read(stream, Inputs.LIMIT);
                     if (bytes.length != entry.getSize()) throw new IOException("Truncated entry " + path);
+                    var checksum = new CRC32();
+                    checksum.update(bytes);
+                    if (checksum.getValue() != entry.getCrc()) throw new IOException("CRC mismatch for " + path);
                     entries.put(path, bytes);
                 }
             }
@@ -180,18 +225,50 @@ public final class VanillaAssets {
      * @since 1.0.0
      */
     public static @NotNull VanillaAssets download(@NotNull String version, @NotNull Path cacheDirectory) {
-        return download(version, cacheDirectory, MANIFEST);
+        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
+            return download(version, cacheDirectory, Inputs.DEFAULT_GSON, http);
+        }
     }
 
-    static VanillaAssets download(String version, Path cache, URI manifest) {
+    /**
+     * Downloads and verifies the exact client using caller-owned dependencies.
+     * The HTTP client must disable redirects and remains open. Metadata uses fixed field names.
+     *
+     * @param version exact supported game version
+     * @param cacheDirectory caller-owned cache
+     * @param gson metadata binding configuration
+     * @param http shared HTTP client with redirects disabled
+     * @return verified local source for offline extraction or compilation
+     * @throws IllegalArgumentException for unsupported versions, redirects or malformed metadata
+     * @throws UncheckedIOException on interruption, transport, cache or integrity failure
+     * @since 1.0.0
+     */
+    public static @NotNull VanillaAssets download(
+        @NotNull String version,
+        @NotNull Path cacheDirectory,
+        @NotNull Gson gson,
+        @NotNull HttpClient http
+    ) {
+        return download(version, cacheDirectory, gson, http, MANIFEST);
+    }
+
+    static VanillaAssets download(String version, Path cache, Gson source, HttpClient http, URI manifest) {
         checkVersion(version);
+        if (http.followRedirects() != HttpClient.Redirect.NEVER) {
+            throw new IllegalArgumentException("Client downloads require redirects disabled");
+        }
+        var gson = Inputs.schema(source);
         try {
-            var versions = Inputs.json(fetch(manifest, Inputs.LIMIT), Manifest.class).versions();
+            var versions = gson.fromJson(Inputs.json(fetch(http, manifest, Inputs.LIMIT)), Manifest.class).versions();
             for (var meta : versions) {
                 if (!version.equals(Objects.requireNonNull(meta.id()))) continue;
-                var bytes = fetch(url(manifest, meta.url()), Inputs.LIMIT);
+                var bytes = fetch(http, url(manifest, meta.url()), Inputs.LIMIT);
                 verify(bytes, meta.sha1());
-                var client = Inputs.json(bytes, Metadata.class).downloads().client();
+                var metadata = gson.fromJson(Inputs.json(bytes), Metadata.class);
+                if (metadata.id() != null && !version.equals(metadata.id())) {
+                    throw new IOException("Expected " + version + ", got " + metadata.id());
+                }
+                var client = metadata.downloads().client();
                 long size = client.size();
                 if (size < 1 || size > ARCHIVE_LIMIT) throw new IOException("Invalid client size " + size);
                 var hash = client.sha1();
@@ -202,7 +279,7 @@ public final class VanillaAssets {
                         if (Pack.digest("SHA-1", Inputs.read(cached, (int) size)).equals(hash)) return fromJar(version, path);
                     }
                 }
-                var data = fetch(url(manifest, client.url()), (int) size);
+                var data = fetch(http, url(manifest, client.url()), (int) size);
                 if (data.length != size) throw new IOException("Truncated client");
                 verify(data, hash);
                 var temp = Files.createTempFile(cache, version, ".part");
@@ -235,19 +312,25 @@ public final class VanillaAssets {
         if (!Pack.digest("SHA-1", bytes).equals(hash)) throw new IOException("SHA-1 mismatch");
     }
 
-    private static byte[] fetch(URI uri, int limit) throws IOException {
-        var connection = (HttpURLConnection) uri.toURL().openConnection();
-        connection.setConnectTimeout(10000);
-        connection.setReadTimeout(30000);
-        connection.setInstanceFollowRedirects(false);
+    private static byte[] fetch(HttpClient http, URI uri, int limit) throws IOException {
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).build();
         try {
-            int status = connection.getResponseCode();
-            if (status != 200) throw new IOException("HTTP " + status + " at " + uri);
-            try (var input = connection.getInputStream()) {
-                return Inputs.read(input, limit);
+            var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (var input = response.body()) {
+                int status = response.statusCode();
+                if (status != 200) throw new IOException("HTTP " + status + " at " + uri);
+                // On Java 21 the request timeout ends when the stream becomes available.
+                var body = new FutureTask<>(() -> Inputs.read(input, limit));
+                Thread.startVirtualThread(body);
+                return body.get(30, TimeUnit.SECONDS);
             }
-        } finally {
-            connection.disconnect();
+        } catch (ExecutionException e) {
+            throw new IOException("Reading " + uri, e.getCause());
+        } catch (TimeoutException e) {
+            throw new IOException("Timed out reading " + uri, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while downloading " + uri, e);
         }
     }
 }

@@ -69,6 +69,31 @@ public record EquipmentData(
     }
 
     /**
+     * Selects the original textures, default dye and no trim.
+     *
+     * @param asset logical equipment key
+     * @param slot equipment slot
+     * @return an immutable selection
+     * @since 1.0.0
+     */
+    @Contract(value = "_, _ -> new", pure = true)
+    public static @NotNull EquipmentData of(@NotNull ResourceKey asset, @NotNull EquipmentSlot slot) {
+        return new EquipmentData(slot, asset, null, null, null);
+    }
+
+    /**
+     * Starts a selection with both required values.
+     *
+     * @param asset logical equipment key
+     * @param slot equipment slot
+     * @return a fresh selection builder
+     * @since 1.0.0
+     */
+    public static @NotNull Builder builder(@NotNull ResourceKey asset, @NotNull EquipmentSlot slot) {
+        return builder().asset(asset).slot(slot);
+    }
+
+    /**
      * Starts a new selection.
      *
      * @return a fresh selection builder
@@ -158,6 +183,43 @@ public record EquipmentData(
         public @NotNull Builder trim(@NotNull ResourceKey pattern, @NotNull ResourceKey material) {
             this.pattern = Objects.requireNonNull(pattern);
             this.material = Objects.requireNonNull(material);
+            return this;
+        }
+
+        /**
+         * Restores the original texture bindings.
+         *
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "-> this", mutates = "this")
+        public @NotNull Builder clearTexture() {
+            texture = null;
+            return this;
+        }
+
+        /**
+         * Restores each layer's default dye.
+         *
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "-> this", mutates = "this")
+        public @NotNull Builder clearColor() {
+            color = null;
+            return this;
+        }
+
+        /**
+         * Removes both the pattern and the palette.
+         *
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "-> this", mutates = "this")
+        public @NotNull Builder clearTrim() {
+            pattern = null;
+            material = null;
             return this;
         }
 

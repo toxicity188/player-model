@@ -1,7 +1,6 @@
 package io.github.toxicity188.playermodel.blockbench.data;
 
 import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -173,19 +172,16 @@ public record BlockbenchData(
         return number;
     };
 
-    private static final Gson GSON = new GsonBuilder()
-        .registerTypeAdapter(Double.class, NUMBER)
-        .create();
-
-    public static BlockbenchData parse(byte[] bytes) {
+    public static BlockbenchData parse(Gson source, byte[] bytes) {
+        var gson = source.newBuilder().registerTypeAdapter(Double.class, NUMBER).create();
         var input = Inputs.json(bytes);
-        var data = GSON.fromJson(input, Document.class);
+        var data = gson.fromJson(input, Document.class);
         var version = data.meta.version;
         if (!version.matches("[45]\\.\\d+(\\.\\d+)?")) {
             throw new IllegalArgumentException("Unsupported Blockbench " + version);
         }
         if (data.textures.size() > 128) throw new IllegalArgumentException("Too many textures");
-        var resolver = new Resolver(version.startsWith("5."));
+        var resolver = new Resolver(gson, version.startsWith("5."));
         for (var texture : input.getAsJsonArray("textures")) {
             var object = texture.getAsJsonObject();
             Inputs.rejectNulls(object, "uuid", "uv_width", "uv_height");
@@ -215,12 +211,14 @@ public record BlockbenchData(
 
     // Consume each UUID once, even in hidden subtrees. A second visit also catches cycles.
     private static final class Resolver {
+        private final Gson gson;
         private final boolean modern;
         private final Map<String, JsonObject> cubes = new HashMap<>();
         private final Map<String, JsonObject> groups = new HashMap<>();
         private final Set<String> identifiers = new HashSet<>();
 
-        private Resolver(boolean modern) {
+        private Resolver(Gson gson, boolean modern) {
+            this.gson = gson;
             this.modern = modern;
         }
 
@@ -260,7 +258,7 @@ public record BlockbenchData(
             return nodes;
         }
 
-        private static Cube cube(String id, JsonObject cube) {
+        private Cube cube(String id, JsonObject cube) {
             try {
                 var properties = properties(cube);
                 Inputs.rejectNulls(cube, "inflate");
@@ -269,7 +267,7 @@ public record BlockbenchData(
                     if (!value.has("texture")) throw new IllegalArgumentException("Missing texture");
                     Inputs.rejectNulls(value, "rotation");
                 }
-                return new Cube(properties, GSON.fromJson(cube, Geometry.class));
+                return new Cube(properties, gson.fromJson(cube, Geometry.class));
             } catch (RuntimeException e) {
                 throw new IllegalArgumentException("Cube " + id + ": " + e.getMessage(), e);
             }
@@ -280,9 +278,9 @@ public record BlockbenchData(
                 && (!object.has("visibility") || object.get("visibility").getAsBoolean());
         }
 
-        private static Properties properties(JsonObject object) {
+        private Properties properties(JsonObject object) {
             Inputs.rejectNulls(object, "rotation", "origin");
-            return GSON.fromJson(object, Properties.class);
+            return gson.fromJson(object, Properties.class);
         }
     }
 }

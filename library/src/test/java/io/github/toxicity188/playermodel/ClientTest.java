@@ -8,6 +8,7 @@ import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
@@ -22,12 +23,42 @@ class ClientTest {
         assumeFalse(directory.isEmpty());
         for (var version : List.of("1.21.4", "26.3", "26.4")) {
             var source = VanillaAssets.fromJar(version, Path.of(directory, version + ".jar"));
-            var model = PlayerModel.builder().targetVersion(version).vanillaAssets(source).build();
+            var extracted = source.extract();
+            assertTrue(extracted.containsKey("assets/minecraft/equipment/leather.json"));
+            assertTrue(extracted.containsKey("assets/minecraft/textures/entity/equipment/wings/elytra.png"));
+            assertTrue(extracted.containsKey("assets/minecraft/textures/trims/entity/humanoid/sentry.png"));
+            var palette = version.equals("1.21.4") ? "trims/color_palettes/gold" : "palettes/trim/gold";
+            assertTrue(extracted.containsKey("assets/minecraft/textures/" + palette + ".png"));
+            var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(source);
+            var model = builder.omitMinecraftNamespace(false).build();
             PlayerModelTest.closed(model);
             var expected = version.equals("1.21.4")
                 ? "f652dd7b7b34edaa58218aa38ec2bd531c61ac31a983aa102afb761a7736bb75"
                 : "db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4";
             assertEquals(expected, PlayerModelTest.fingerprint(model));
+            var compact = builder.omitMinecraftNamespace(true).build();
+            PlayerModelTest.closed(compact);
+            // Only the Minecraft prefix may change in this pack's JSON. Geometry and PNG paths stay identical.
+            assertEquals(model.resources().size(), compact.resources().size());
+            for (int i = 0; i < model.resources().size(); i++) {
+                var original = model.resources().get(i);
+                var shortened = compact.resources().get(i);
+                assertEquals(original.path(), shortened.path());
+                if (original.path().endsWith(".json")) {
+                    var json = new String(original.bytes(), StandardCharsets.UTF_8);
+                    assertEquals(json.replace("\"minecraft:", "\""), new String(shortened.bytes(), StandardCharsets.UTF_8), original.path());
+                } else {
+                    assertArrayEquals(original.bytes(), shortened.bytes(), original.path());
+                }
+            }
+            assertEquals(model.equipmentSlots(), compact.equipmentSlots());
+            assertEquals(model.trimPalettes(), compact.trimPalettes());
+            var leather = ResourceKey.parse("leather");
+            var trimmed = EquipmentData.builder(leather, EquipmentSlot.HEAD)
+                .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold")).build();
+            var head = compact.equipment(trimmed).part(PlayerLimb.HEAD);
+            assertNotNull(head);
+            assertEquals(List.of("leather", "sentry"), head.strings());
             for (var slot : EquipmentSlot.values()) {
                 var armor = model.equipment(EquipmentData.builder().asset(ResourceKey.parse("leather")).slot(slot)
                     .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold")).build());

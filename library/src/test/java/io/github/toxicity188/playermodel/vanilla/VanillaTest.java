@@ -1,5 +1,8 @@
 package io.github.toxicity188.playermodel.vanilla;
 
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonDeserializer;
 import com.sun.net.httpserver.HttpServer;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.PlayerModelTest;
@@ -13,9 +16,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +29,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,7 +63,7 @@ class VanillaTest {
         image.setRGB(0, 0, 0x80E0E0E0);
         for (int x = 1; x < 8; x++) image.setRGB(x, 0, 0);
         files.put("assets/test/textures/trims/entity/humanoid/border.png", Inputs.png(image));
-        var builder = PlayerModel.builder().vanillaAssets(VanillaAssets.of("26.4", files));
+        var builder = PlayerModel.builder().omitMinecraftNamespace(false).vanillaAssets(VanillaAssets.of("26.4", files));
         files.remove("assets/test/textures/entity/equipment/humanoid/base.png");
         var model = builder.build();
         PlayerModelTest.closed(model);
@@ -128,6 +136,112 @@ class VanillaTest {
     }
 
     @Test
+    void namespaceSelectorsMatchRuntimeAndRegistriesAreImmutable() {
+        var asset = ResourceKey.parse("nested/suit");
+        var slot = EquipmentSlot.HEAD;
+        var texture = ResourceKey.parse("silver");
+        var pattern = ResourceKey.parse("stripe");
+        var palette = ResourceKey.parse("other:blue");
+        var image = new BufferedImage(16, 8, BufferedImage.TYPE_INT_ARGB);
+        var files = Map.of(
+            "assets/minecraft/equipment/nested/suit.json",
+            "{\"layers\":{\"humanoid\":[{\"texture\":\"base\"}]}}".getBytes(StandardCharsets.UTF_8),
+            "assets/minecraft/textures/entity/equipment/humanoid/base.png",
+            Inputs.png(image)
+        );
+        image.setRGB(0, 0, 0xFFFFFFFF);
+        var png = Inputs.png(image);
+        var builder = PlayerModel.builder()
+            .namespace("minecraft")
+            .vanillaAssets(VanillaAssets.of("26.4", files))
+            .texture(asset, slot, texture, 0, png)
+            .trimTexture(asset, slot, pattern, 0, png)
+            .trimPalette(palette, List.of(1, 2, 3, 4, 5, 6, 7, 8));
+        var compact = builder.build();
+        var explicit = builder.omitMinecraftNamespace(false).build();
+        for (var model : List.of(compact, explicit)) {
+            PlayerModelTest.closed(model);
+            var prefix = model == compact ? "" : "minecraft:";
+            var selection = EquipmentData.builder(asset, slot).color(77).texture(texture).trim(pattern, palette);
+            var parts = requireNonNull(model.findEquipment(selection.build()));
+            var head = requireNonNull(parts.part(PlayerLimb.HEAD));
+            var strings = head.strings();
+            assertEquals(List.of(prefix + "nested/suit", prefix + "stripe", prefix + "silver"), strings);
+            assertEquals("minecraft", head.itemModel().namespace());
+            var item = model.resources().stream()
+                .filter(file -> file.path().endsWith("/items/player/equipment/head/head.json"))
+                .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model"))
+                .findFirst().orElseThrow();
+            var branch = item.getAsJsonArray("cases").get(0).getAsJsonObject();
+            var models = branch.getAsJsonObject("model").getAsJsonArray("models");
+            for (var selector : List.of(item, models.get(0).getAsJsonObject(), models.get(1).getAsJsonObject())) {
+                assertEquals(prefix + "select", selector.get("type").getAsString());
+                assertEquals(prefix + "custom_model_data", selector.get("property").getAsString());
+                var key = selector.getAsJsonArray("cases").get(0).getAsJsonObject().get("when").getAsString();
+                assertEquals(strings.get(selector.get("index").getAsInt()), key);
+            }
+            var variant = selection.clearTrim().build();
+            assertEquals(List.of(strings.getFirst(), "", strings.getLast()),
+                requireNonNull(model.equipment(variant).part(PlayerLimb.HEAD)).strings());
+            assertEquals(EquipmentData.of(asset, slot), selection.clearColor().clearTexture().build());
+            assertEquals(List.of(strings.getFirst()), requireNonNull(model.equipment(selection.build()).part(PlayerLimb.HEAD)).strings());
+        }
+        assertEquals("minecraft:nested/suit", asset.toString());
+        assertEquals("other:blue", palette.format(true));
+        assertEquals(Set.of(slot, EquipmentSlot.CHEST, EquipmentSlot.FEET), compact.equipmentSlots().get(asset));
+        assertEquals(Set.of(texture), compact.textures(asset, slot));
+        assertEquals(Set.of(pattern), compact.trims(asset, slot));
+        assertEquals(8, compact.trimPalettes().get(palette).size());
+        assertNull(compact.findEquipment(EquipmentData.of(texture, slot)));
+        assertNull(compact.findEquipment(EquipmentData.of(asset, EquipmentSlot.LEGS)));
+        assertTrue(compact.textures(asset, EquipmentSlot.LEGS).isEmpty());
+        assertTrue(compact.trims(texture, slot).isEmpty());
+        assertThrows(UnsupportedOperationException.class, compact.equipmentSlots()::clear);
+        assertThrows(UnsupportedOperationException.class, compact.equipmentSlots().get(asset)::clear);
+        assertThrows(UnsupportedOperationException.class, compact.textures(asset, slot)::clear);
+        assertThrows(UnsupportedOperationException.class, compact.trims(asset, slot)::clear);
+        assertThrows(UnsupportedOperationException.class, compact.trimPalettes().get(palette)::clear);
+    }
+
+    @Test
+    void offlineExtractionValidatesEveryRequiredLayerBeforeReturning(@TempDir Path root) throws IOException {
+        var jar = root.resolve("client.jar");
+        var path = "assets/extra/equipment/nested/outfit.json";
+        var base = "assets/extra/textures/entity/equipment/humanoid/cloth.png";
+        var files = new HashMap<String, byte[]>();
+        files.put(path, "{\"layers\":{\"humanoid\":[{\"texture\":\"extra:cloth\"}]}}".getBytes(StandardCharsets.UTF_8));
+        files.put(base, Inputs.png(new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB)));
+        files.put("assets/extra/textures/trims/entity/humanoid/custom.png", files.get(base));
+        files.put("assets/extra/textures/palettes/trim/custom.png", Inputs.png(new BufferedImage(8, 1, BufferedImage.TYPE_INT_RGB)));
+        try (var zip = new ZipOutputStream(Files.newOutputStream(jar))) {
+            zip.putNextEntry(new ZipEntry("version.json"));
+            zip.write("{\"id\":\"26.4\"}".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("assets/extra/textures/ignored.png"));
+            for (var file : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(file.getKey()));
+                zip.write(file.getValue());
+            }
+        }
+        var source = VanillaAssets.fromJar("26.4", jar);
+        assertEquals("26.4", source.version());
+        var snapshot = source.extract();
+        assertEquals(files.keySet().stream().sorted().toList(), List.copyOf(snapshot.keySet()));
+        snapshot.forEach((key, value) -> assertArrayEquals(files.get(key), value.bytes()));
+        assertThrows(UnsupportedOperationException.class, snapshot::clear);
+        assertThrows(IllegalArgumentException.class, () -> VanillaAssets.fromJar("26.3", jar).extract());
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().targetVersion("26.3").vanillaAssets(source).build());
+        Files.delete(jar);
+        var offline = VanillaAssets.of("26.4", files);
+        files.remove(base);
+        var incomplete = VanillaAssets.of("26.4", files);
+        var error = assertThrows(IllegalArgumentException.class, incomplete::extract);
+        assertTrue(error.getMessage().contains(base));
+        assertTrue(error.getMessage().contains(path));
+        assertArrayEquals(snapshot.get(base).bytes(), offline.extract().get(base).bytes());
+        assertTrue(PlayerModel.builder().vanillaAssets(offline).build().equipmentSlots().containsKey(ResourceKey.parse("extra:nested/outfit")));
+    }
+
+    @Test
     void malformedLayersRetainSourceContext() {
         var path = "assets/test/equipment/suit.json";
         for (var layer : List.of(
@@ -156,7 +270,7 @@ class VanillaTest {
         var base = URI.create("http://127.0.0.1:" + host.getAddress().getPort());
         var count = new AtomicInteger();
         var jar = "local client".getBytes(StandardCharsets.UTF_8);
-        var metadata = Pack.object("downloads", Pack.object("client", Pack.object(
+        var metadata = Pack.object("id", "26.4", "downloads", Pack.object("client", Pack.object(
             "url", base + "/client", "sha1", Pack.digest("SHA-1", jar), "size", jar.length
         ))).toString().getBytes(StandardCharsets.UTF_8);
         var manifest = Pack.object("versions", List.of(Pack.object(
@@ -177,22 +291,37 @@ class VanillaTest {
             }
         });
         host.start();
-        try {
+        var reads = new AtomicInteger();
+        var gson = new GsonBuilder()
+            .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE)
+            .registerTypeAdapter(String.class, (JsonDeserializer<String>) (value, type, context) -> {
+                reads.incrementAndGet();
+                return value.getAsString();
+            })
+            .create();
+        try (var http = HttpClient.newHttpClient()) {
             var endpoint = base.resolve("/manifest");
             var path = cache.resolve("26.4.jar");
-            VanillaAssets.download("26.4", cache, endpoint);
-            VanillaAssets.download("26.4", cache, endpoint);
+            VanillaAssets.download("26.4", cache, gson, http, endpoint);
+            VanillaAssets.download("26.4", cache, gson, http, endpoint);
             assertEquals(1, count.get());
+            assertTrue(reads.get() > 0);
             Files.write(path, new byte[jar.length]);
-            VanillaAssets.download("26.4", cache, endpoint);
+            VanillaAssets.download("26.4", cache, gson, http, endpoint);
             assertArrayEquals(jar, Files.readAllBytes(path));
             assertEquals(2, count.get());
             Files.writeString(path, "bad");
             responses.put("/client", new byte[jar.length]);
-            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, endpoint));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, gson, http, endpoint));
             assertEquals("bad", Files.readString(path));
-            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, base.resolve("/missing")));
-            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("1.21.4", cache, endpoint));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, gson, http, base.resolve("/missing")));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("1.21.4", cache, gson, http, endpoint));
+            var mismatch = Inputs.json(manifest);
+            mismatch.getAsJsonArray("versions").get(0).getAsJsonObject().addProperty("id", "26.3");
+            responses.put("/manifest", mismatch.toString().getBytes(StandardCharsets.UTF_8));
+            var error = assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.3", cache, gson, http, endpoint));
+            assertTrue(error.getMessage().contains("Expected 26.3, got 26.4"));
+            assertFalse(Files.exists(cache.resolve("26.3.jar")));
         } finally {
             host.stop(0);
         }

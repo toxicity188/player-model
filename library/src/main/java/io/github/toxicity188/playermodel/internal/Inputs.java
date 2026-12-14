@@ -1,6 +1,8 @@
 package io.github.toxicity188.playermodel.internal;
 
+import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
@@ -27,7 +29,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 @ApiStatus.Internal
 public final class Inputs {
     public static final int LIMIT = 8 * 1024 * 1024;
-    private static final Gson GSON = new Gson();
+    public static final Gson DEFAULT_GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     private Inputs() {}
 
@@ -37,12 +39,11 @@ public final class Inputs {
         return bytes;
     }
 
-    public static <T> T json(byte[] bytes, Class<T> type) {
-        return bind(json(bytes), type);
-    }
-
-    public static <T> T bind(JsonObject input, Class<T> type) {
-        return GSON.fromJson(input, type);
+    public static Gson schema(Gson gson) {
+        return gson.newBuilder()
+            .setFieldNamingPolicy(FieldNamingPolicy.IDENTITY)
+            .setStrictness(Strictness.STRICT)
+            .create();
     }
 
     public static JsonObject json(byte[] bytes) {

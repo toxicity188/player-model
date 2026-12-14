@@ -6,6 +6,8 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0030 New PackResource constructor Javadoc lacks params. IDEA found dangling ResourceKey Javadoc and missing @NotNull in stream ownership test. (fixed)
+- [DONE] #0029 PlayerModel API integration: trace BetterModel managers, Gson and selector/CMD paths, vanilla extraction and offline cache ownership. (fixed)
 - [DONE] #0028 Investigate custom geometry darker trim selection, duplicate geometry emission, texture cache misses and CMD allocation against DynamicUV and ArmorModel. (fixed)
 - [DONE] #0027 GalleryArmorTest fails offline with NoClassDefFoundError: org/joml/Vector3dc because Paper supplies the plugin's excluded JOML dependency only at server runtime. (fixed)
 - [DONE] #0026 MCTest stride and roll show Steve's blue inner thighs and shins through the three armor sets. Hip-mounted tabard crosses raised thigh. Resolve in mesh and UV layout. (fixed)
@@ -14,9 +16,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0023 Blockbench draft created foreleg groups before their boots parent. Aegis scarf also has a gap. Fix authoring order and overlap before export. (fixed)
 - [DONE] #0022 IntelliJ resolves the new PlayerModel.Builder.texture Javadoc link to the private EquipmentData.Builder.texture field. Qualify the method signature. [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java:268] (fixed)
 - [DONE] #0021 MCTest baseline PNGs are 1280x720 but current client frames have a different height. Comparing the same coordinates against old screenshots conflates the viewport and equipment changes. Verify default fallback against the unmodified second:knight in the same session. (fixed)
-- [DONE] #0020 Check Blockbench Desktop MCP connectivity and install repository-scoped Generic Model authoring skills for PlayerModel. (fixed)
-- [DONE] #0019 Bundled skin.json and ten armor presets need classpath lookups after relocation. Replace with typed Java presets and verify identical compiled pack, CMD and shaded runtime. (fixed)
-- ...and 18 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 20 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
@@ -29,6 +29,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Use BetterModel 3.8.0 steve roll in the test plugin only. Create a separate ModelRenderer with the original bone hierarchy and animations, attach PlayerModel skin and armor to a single DummyTracker, and compare joint positions during motion.
 - After user approval, remove synthetic gallery skin and old knight demos. Use Blockbench Java Wide and Slim templates in classic, slim and skins, local client Steve/Alex for portraits, and Steve with and without overlays. Keep library regression tests.
 - Use the selected texture variant as the armor material for matching a darker trim, falling back to the asset ID only without a variant. Keep model paths SHA-256 based and CMD tint indices outside geometry cache keys.
+- Default to short minecraft identifiers across item JSON, references and CMD using one per-build policy. Keep canonical keys and support omitMinecraftNamespace(false) for old pack bytes. Export raw vanilla paths as a validated in-memory snapshot without writing editable directories.
 
 ## Notes
 - gotcha: 26.4 trim masks are grayscale. ImageIO getRGB changes raw 192 to 225. Match raw grayscale samples to trim_base.png, not converted brightness, to preserve all eight shades.

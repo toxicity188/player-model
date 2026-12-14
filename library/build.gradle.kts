@@ -13,8 +13,9 @@ base.archivesName = "playermodel"
 
 dependencies {
     compileOnly(libs.annotations)
-    implementation(libs.gson)
+    api(libs.gson)
     implementation(libs.joml)
+    testCompileOnly(libs.annotations)
     testImplementation(platform(libs.junit))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -1,3 +1,5 @@
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.GsonBuilder;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
@@ -7,13 +9,18 @@ import io.github.toxicity188.playermodel.skin.SkinType;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
 
 public final class Consumer {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws IOException {
+        var gson = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE).create();
         var model = PlayerModel.builder()
+            .gson(gson)
             .namespace("consumer")
             .targetVersion("26.4")
             .equipmentDirectory(Path.of(args[0]))
@@ -40,12 +47,23 @@ public final class Consumer {
             "assets/test/textures/entity/equipment/humanoid/suit.png", texture.bytes(),
             "assets/test/textures/entity/equipment/humanoid_leggings/suit.png", texture.bytes()
         ));
-        var armor = PlayerModel.builder().vanillaAssets(assets).build();
-        var leggings = armor.equipment(EquipmentData.builder().asset(ResourceKey.parse("test:suit")).slot(EquipmentSlot.LEGS).build());
-        if (leggings.parts().size() != 5) throw new AssertionError("Incomplete leggings");
+        var files = assets.extract();
+        var layer = files.get("assets/test/textures/entity/equipment/humanoid/suit.png");
+        layer.writeTo(OutputStream.nullOutputStream());
+        try (var input = layer.openStream()) {
+            if (input.readAllBytes().length != layer.size()) throw new AssertionError("Stream size");
+        }
+        var armor = PlayerModel.builder().gson(gson).vanillaAssets(assets).build();
+        var suit = ResourceKey.parse("test:suit");
+        if (!armor.equipmentSlots().containsKey(suit)) throw new AssertionError("Missing suit");
+        var leggings = armor.findEquipment(EquipmentData.of(suit, EquipmentSlot.LEGS));
+        if (leggings == null || leggings.parts().size() != 5) throw new AssertionError("Incomplete leggings");
         if (args.length == 2) {
-            var full = PlayerModel.builder().vanillaAssets(VanillaAssets.download("26.4", Path.of(args[1]))).build();
-            System.out.println("Verified client resources=" + full.resources().size());
+            try (var http = HttpClient.newHttpClient()) {
+                var client = VanillaAssets.download("26.4", Path.of(args[1]), gson, http);
+                var full = PlayerModel.builder().gson(gson).vanillaAssets(client).build();
+                System.out.println("Verified client resources=" + full.resources().size());
+            }
         }
     }
 }

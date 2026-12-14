@@ -79,6 +79,17 @@ public record ResourceKey(
     }
 
     /**
+     * Formats a wire value without changing canonical identity.
+     *
+     * @param omitMinecraftNamespace whether to shorten only keys in the minecraft namespace
+     * @return the path for a shortened key, otherwise the canonical identifier
+     * @since 1.0.0
+     */
+    public @NotNull String format(boolean omitMinecraftNamespace) {
+        return omitMinecraftNamespace && namespace.equals("minecraft") ? path : toString();
+    }
+
+    /**
      * Formats this key for use in resource packs and item components.
      *
      * @return the canonical {@code namespace:path} form

@@ -28,7 +28,7 @@ dependencies {
 }
 ```
 
-Runtime dependencies are Gson 2.15.0 and JOML 1.10.9. The [consumer fixture](verification/consumer/Consumer.java) runs on Java 21 both from the regular classpath and from a Shadow JAR with PlayerModel and Gson relocated. The built-in [skin](library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java) and [armor](library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java) presets are Java code. Relocation needs no preset resource rules. Vanilla equipment definitions and textures still come from `VanillaAssets`.
+Gson 2.15.0 is an API dependency because public methods accept `Gson`. JOML 1.10.9 remains a runtime dependency. If shading Gson, relocate the caller and PlayerModel together so the injection site uses the same Gson class. A server-provided Gson cannot cross a relocated signature. The [consumer fixture](verification/consumer/Consumer.java) runs on Java 21 both from the regular classpath and from a Shadow JAR with PlayerModel and Gson relocated. The built-in [skin](library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java) and [armor](library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java) presets are Java code. Relocation needs no preset resource rules. Vanilla equipment definitions and textures still come from `VanillaAssets`.
 
 Add `--download` to the verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
 
@@ -97,6 +97,31 @@ Omit vanilla assets and directories for skin-only use. Register in-memory models
 
 Build off the tick thread. Builders are mutable. Each build snapshots its inputs. Publish the completed model atomically with its matching pack. Callers own player state, scheduling and delivery. No runtime selection parses a model, decodes textures or accesses the network.
 
+### Injection and vanilla extraction
+
+```java
+// On a reload worker with caller-owned Gson and java.net.http.HttpClient
+var source = VanillaAssets.download("26.4", cacheDirectory, gson, httpClient);
+var model = PlayerModel.builder()
+    .gson(gson)
+    .targetVersion(source.version())
+    .vanillaAssets(source)
+    .build();
+
+// Optional access to original files, independent of generated pack paths
+var originals = source.extract();
+var leather = originals.get("assets/minecraft/equipment/leather.json");
+if (leather != null) leather.writeTo(destination);
+```
+
+Use an HTTP client with redirects disabled. The caller keeps ownership. The two-argument download creates and closes its own client. The downloader consults the exact manifest entry and checks metadata and client SHA-1 before atomically replacing the cached JAR. Use `fromJar` or `of(version, files)` for zero network access. A local archive's `version.json`, when present, must match the declared version. Explicit sources must also match the builder target.
+
+`extract()` returns an immutable map in original path order. It reads the supported humanoid, leggings and wing assets, including trim masks and palettes. It validates the selection before returning and never writes files. Each call and each build reads its own snapshot. Skip extraction when only compiling. `PackResource.size()` reports bytes. `openStream()` starts at offset zero. `writeTo(output)` leaves the destination open and unflushed. See the [external asset layout proposal](docs/external-assets.md) for future editing and migration options.
+
+The compiler and downloader each derive a Gson configuration from their argument. Omit injection to use built-in defaults. Field names, strict JSON limits, Blockbench number checks and generated geometry literals follow the file schemas. Use compatible adapters. Pretty printing changes pack bytes and content hashes.
+
+**Wire format change.** The default shortens only `minecraft:` identifiers in JSON and CMD. `ResourceKey.parse("iron").toString()` remains `minecraft:iron`. Use `key.format(true)` for the short wire value. Rebuild the pack and refresh all item data together, or use `.omitMinecraftNamespace(false)` with the default Gson for previous bytes and strings.
+
 ## Pack and item contract
 
 | Target client | Resource format | Rotation |
@@ -107,7 +132,7 @@ Build off the tick thread. Builders are mutable. Each build snapshots its inputs
 
 Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. Files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. These paths also work with the separate items atlas. The optional `naming` function must map each path deterministically to a legal, unique path. The compiler rejects collisions and shares identical static bytes. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
 
-Use a separate FIXED item display for each occupied skin or equipment part. Bind `ModelData.itemModel()` and replace **all four** CMD lists, including empty ones. Colors are unsigned 24-bit RGB. Apply native glint to the desired equipment display only. `part(limb)` returns null for missing geometry. Clear previously occupied displays when applying `CompiledParts.EMPTY`. Unknown slot and asset pairs throw. See [the Paper adapter](test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java).
+Use a separate FIXED item display for each occupied skin or equipment part. Bind `ModelData.itemModel()` and replace **all four** CMD lists, including empty ones. Colors are unsigned 24-bit RGB. Apply native glint to the desired equipment display only. `part(limb)` returns null for missing geometry. Clear previously occupied displays when applying `CompiledParts.EMPTY`. Unknown slot and asset pairs throw from `equipment(data)`. Use `findEquipment(EquipmentData.of(asset, slot))` for a nullable lookup. Invalid variants, trims or palettes on registered pairs still throw. Discover available options through `equipmentSlots()`, `textures(asset, slot)`, `trims(asset, slot)` and `trimPalettes()`. These snapshots are immutable. The implicit original texture has no variant key. See [the Paper adapter](test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java).
 
 ### Equipment textures and trims
 
@@ -125,10 +150,11 @@ var model = PlayerModel.builder()
     .trimPalette(copper, List.of(0xFFEADD, 0xFFD0AD, 0xECA378, 0xD17E52,
         0xA75D3D, 0x7D432D, 0x532C21, 0x321815))
     .build();
-var selection = EquipmentData.builder().asset(knight).slot(EquipmentSlot.CHEST);
+var selection = EquipmentData.builder(knight, EquipmentSlot.CHEST);
 var original = model.equipment(selection.build());
 var recolored = model.equipment(selection.texture(jade).build());
 var trimmed = model.equipment(selection.trim(border, copper).build());
+var reset = selection.clearTexture().clearColor().clearTrim().build();
 ```
 
 * Use the zero-based index in the BBModel `textures` array. Repeat a variant or pattern key with different indices to cover more bindings. Omitted bindings keep their original textures and receive no overlay. For vanilla armor and wings use binding 0 on a 64×32 UV grid. Variants replace the first layer and preserve the remaining layers and dye defaults.

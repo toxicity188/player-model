@@ -1,5 +1,6 @@
 package io.github.toxicity188.playermodel.vanilla;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
@@ -11,11 +12,13 @@ import io.github.toxicity188.playermodel.equipment.TrimTexture;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.Wing;
+import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,28 +30,35 @@ import static io.github.toxicity188.playermodel.pack.Pack.object;
 final class Vanilla {
     private static final String BODY = "humanoid";
     private static final String LEGS = "humanoid_leggings";
-    private final Equipment.Compiler compiler;
+    private final Map<ResourceKey, Resolved> equipment = new TreeMap<>();
+    private final Map<ResourceKey, List<Integer>> colors = new TreeMap<>();
     private final Map<String, byte[]> files;
     private final Map<String, Map<ResourceKey, TrimTexture>> masks = new HashMap<>();
 
-    Vanilla(Equipment.Compiler compiler, VanillaAssets source) {
-        this.compiler = compiler;
-        files = source.read();
-        var basePath = compiler.baseline() ? "trims/color_palettes/trim_palette" : "palettes/trim_base";
-        var base = files.get("assets/minecraft/textures/" + basePath + ".png");
-        var shades = base == null ? List.<Integer>of() : palette(Inputs.image(base));
-        var palettes = compiler.baseline() ? "trims/color_palettes/" : "palettes/trim/";
+    Vanilla(Gson gson, String version, Map<String, byte[]> files) {
+        this.files = files;
+        boolean baseline = version.equals("1.21.4");
+        var basePath = baseline ? "trims/color_palettes/trim_palette" : "palettes/trim_base";
+        var base = "assets/minecraft/textures/" + basePath + ".png";
+        var shades = files.containsKey(base) ? palette(image(base)) : List.<Integer>of();
+        var palettes = baseline ? "trims/color_palettes/" : "palettes/trim/";
         for (var kind : List.of(BODY, LEGS)) masks.put(kind, new TreeMap<>());
-        var definitions = new TreeMap<ResourceKey, Layers>();
         files.forEach((path, data) -> {
             var parts = path.split("/", 3);
             var name = parts[2];
             try {
                 if (name.startsWith("equipment/")) {
                     var id = key(parts[1], name, "equipment/", ".json");
-                    definitions.put(id, Layers.parse(data));
+                    var layers = Layers.parse(gson, data);
+                    equipment.put(id, new Resolved(
+                        layers(layers.body(), BODY),
+                        layers(layers.legs(), LEGS),
+                        layers(layers.wings(), "wings")
+                    ));
+                } else if (name.startsWith("textures/entity/equipment/")) {
+                    Inputs.image(data);
                 } else if (name.startsWith("textures/" + palettes) && !name.equals("textures/" + basePath + ".png")) {
-                    compiler.palette(key(parts[1], name, "textures/" + palettes, ".png"), palette(Inputs.image(data)));
+                    colors.put(key(parts[1], name, "textures/" + palettes, ".png"), palette(Inputs.image(data)));
                 } else {
                     for (var kind : masks.keySet()) {
                         var prefix = "textures/trims/entity/" + kind + "/";
@@ -61,22 +71,48 @@ final class Vanilla {
                 throw new IllegalArgumentException("Reading " + path + ": " + e.getMessage(), e);
             }
         });
-        if (definitions.isEmpty()) throw new IllegalArgumentException("No equipment definitions in " + source.version);
-        definitions.forEach((asset, layers) -> {
+        if (equipment.isEmpty()) throw new IllegalArgumentException("No equipment definitions in " + version);
+    }
+
+    Map<String, PackResource> resources() {
+        var result = new TreeMap<String, PackResource>();
+        files.forEach((path, bytes) -> result.put(path, new PackResource(path, bytes)));
+        return Collections.unmodifiableMap(result);
+    }
+
+    private record Resolved(
+        List<Texture> body,
+        List<Texture> legs,
+        List<Texture> wings
+    ) {}
+
+    void compile(Equipment.Compiler compiler) {
+        colors.forEach(compiler::palette);
+        equipment.forEach((asset, layers) -> {
             try {
-                if (layers.body() != null) {
-                    var body = layers(layers.body(), BODY);
-                    armor(asset, EquipmentSlot.HEAD, body, PlayerLimb.HEAD);
+                if (!layers.body().isEmpty()) {
+                    var body = layers.body();
+                    armor(compiler, asset, EquipmentSlot.HEAD, body, PlayerLimb.HEAD);
                     if (!asset.equals(ResourceKey.parse("turtle_scute"))) {
-                        armor(asset, EquipmentSlot.CHEST, body, PlayerLimb.CHEST, PlayerLimb.WAIST, PlayerLimb.LEFT_ARM, PlayerLimb.RIGHT_ARM);
-                        armor(asset, EquipmentSlot.FEET, body, PlayerLimb.LEFT_FORELEG, PlayerLimb.RIGHT_FORELEG);
+                        armor(
+                            compiler,
+                            asset,
+                            EquipmentSlot.CHEST,
+                            body,
+                            PlayerLimb.CHEST,
+                            PlayerLimb.WAIST,
+                            PlayerLimb.LEFT_ARM,
+                            PlayerLimb.RIGHT_ARM
+                        );
+                        armor(compiler, asset, EquipmentSlot.FEET, body, PlayerLimb.LEFT_FORELEG, PlayerLimb.RIGHT_FORELEG);
                     }
                 }
-                if (layers.legs() != null) {
+                if (!layers.legs().isEmpty()) {
                     armor(
+                        compiler,
                         asset,
                         EquipmentSlot.LEGS,
-                        layers(layers.legs(), LEGS),
+                        layers.legs(),
                         PlayerLimb.HIP,
                         PlayerLimb.LEFT_LEG,
                         PlayerLimb.RIGHT_LEG,
@@ -84,7 +120,7 @@ final class Vanilla {
                         PlayerLimb.RIGHT_FORELEG
                     );
                 }
-                if (layers.wings() != null) wings(asset, layers(layers.wings(), "wings"));
+                if (!layers.wings().isEmpty()) wings(compiler, asset, layers.wings());
             } catch (RuntimeException e) {
                 throw new IllegalArgumentException("Compiling " + asset + " from assets/" + asset.namespace()
                     + "/equipment/" + asset.path() + ".json: " + e.getMessage(), e);
@@ -94,6 +130,14 @@ final class Vanilla {
 
     private static ResourceKey key(String namespace, String path, String prefix, String suffix) {
         return ResourceKey.of(namespace, path.substring(prefix.length(), path.length() - suffix.length()));
+    }
+
+    private BufferedImage image(String path) {
+        try {
+            return Inputs.image(files.get(path));
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("Reading " + path + ": " + e.getMessage(), e);
+        }
     }
 
     static List<Integer> palette(BufferedImage image) {
@@ -108,7 +152,7 @@ final class Vanilla {
         @SerializedName("humanoid_leggings") @Nullable List<SourceLayer> legs,
         @Nullable List<SourceLayer> wings
     ) {
-        static Layers parse(byte[] data) {
+        static Layers parse(Gson gson, byte[] data) {
             var layers = Objects.requireNonNull(Inputs.json(data).getAsJsonObject("layers"), "Missing layers");
             // Gson maps both absent fields and explicit nulls to null. Only absence selects defaults.
             Inputs.rejectNulls(layers, BODY, LEGS, "wings");
@@ -122,7 +166,7 @@ final class Vanilla {
                     }
                 }
             }
-            return Inputs.bind(layers, Layers.class);
+            return gson.fromJson(layers, Layers.class);
         }
     }
 
@@ -133,14 +177,14 @@ final class Vanilla {
 
     private record Dye(@SerializedName("color_when_undyed") @Nullable Integer color) {}
 
-    private List<Texture> layers(List<SourceLayer> layers, String type) {
+    private List<Texture> layers(@Nullable List<SourceLayer> layers, String type) {
+        if (layers == null) return List.of();
         var list = new ArrayList<Texture>();
         for (var layer : layers) {
             var key = ResourceKey.parse(layer.texture());
             var path = "assets/" + key.namespace() + "/textures/entity/equipment/" + type + "/" + key.path() + ".png";
             var bytes = files.get(path);
             if (bytes == null) throw new IllegalArgumentException("Missing texture " + path);
-            Inputs.image(bytes);
             Integer color = null;
             if (layer.dyeable() != null) {
                 var value = layer.dyeable().color();
@@ -152,7 +196,13 @@ final class Vanilla {
         return list;
     }
 
-    private void armor(ResourceKey asset, EquipmentSlot slot, List<Texture> layers, PlayerLimb... limbs) {
+    private void armor(
+        Equipment.Compiler compiler,
+        ResourceKey asset,
+        EquipmentSlot slot,
+        List<Texture> layers,
+        PlayerLimb... limbs
+    ) {
         var geometry = new Geometry();
         geometry.bindings.put(0, new Geometry.UV(64, 32));
         for (var limb : limbs) {
@@ -162,7 +212,7 @@ final class Vanilla {
         masks.get(slot == EquipmentSlot.LEGS ? LEGS : BODY).forEach((key, mask) -> definition.trim(key, 0, mask));
     }
 
-    private void wings(ResourceKey asset, List<Texture> layers) {
+    private static void wings(Equipment.Compiler compiler, ResourceKey asset, List<Texture> layers) {
         var geometry = new Geometry();
         geometry.bindings.put(0, new Geometry.UV(64, 32));
         for (var wing : Wing.values()) {

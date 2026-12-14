@@ -2,6 +2,35 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## DI와 바닐라 에셋 API 검증
+
+기준 커밋은 PlayerModel `1f1545831d8d781ed786c6f774e5033337377ea6`과 BetterModel `19048a6af748c8cb8b682e72dbd1fef8604d38b7`이다. BetterModel은 읽기 전용으로 확인했다.
+
+- [ArmorManager.reload](https://github.com/toxicity188/BetterModel/blob/19048a6af748c8cb8b682e72dbd1fef8604d38b7/core/src/main/kotlin/kr/toxicity/model/manager/ArmorManager.kt)는 다운로드, 기본 파일 복사, 재질 등록과 팩 등록을 수행한다. PlayerModel에서는 정확한 버전의 `VanillaAssets.download`와 `vanillaAssets(source)`로 컴파일한다. 원본 파일이 필요한 소비자만 `source.extract()`를 사용한다.
+- [SkinManagerImpl](https://github.com/toxicity188/BetterModel/blob/19048a6af748c8cb8b682e72dbd1fef8604d38b7/core/src/main/kotlin/kr/toxicity/model/manager/SkinManagerImpl.kt)의 `parseAsJson`과 `asItem`은 장비 모델과 스킨 CMD를 합친다. PlayerModel의 기존 출력은 각각 별도 디스플레이다. 실제 채택 시 BetterModel에서 두 출력을 바인딩하고 네 CMD 목록을 모두 교체해야 한다.
+- Bukkit의 `core/bukkit-core/.../manager/PlayerManagerImpl.kt`와 Fabric의 `platform/fabric/.../manager/PlayerManagerImpl.kt`는 등록 시 `SkinManagerImpl.complete`, 퇴장·종료 시 `removeCache`를 호출한다. 프로필·스킨 다운로드, UUID 캐시, 이벤트와 플레이어 수명 관리는 그대로 BetterModel의 책임이다. 이번 작업에서 BetterModel을 수정하거나 배포하지 않았다.
+
+### 실행 결과
+
+```powershell
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository '-PclientDir=.gradle/research'
+node verification/consumer/verify.mjs --download
+java -jar build/consumer/build/libs/consumer-all.jar examples build/consumer/cache
+.\gradlew.bat test check build :library:javadoc :test-plugin:build '-PclientDir=.gradle/research'
+```
+
+- 라이브러리 29개와 플러그인 1개가 통과했다. 제외한 테스트는 없다. Javadoc 경고는 0건이다. 1.21.4, 26.3, 26.4 원본 JAR에서 정의, 날개, 트림과 팔레트를 확인했다. 기존 접두사 설정은 이전 팩 SHA-256을 재현했다. 기본 설정의 모든 경로와 PNG가 같았고 JSON 차이는 `minecraft:`뿐이었다. 별도 테스트에서 CMD 0·1·2와 선택값, 필드 이름 정책, 숫자 검증, 손상 캐시, 버전 불일치와 오프라인 추출 실패를 확인했다.
+- Java 21 일반 소비자와 재배치 JAR에서 예제 리소스 1,608개, 공식 26.4 리소스 2,875개를 확인했다. 로컬 POM은 Gson을 compile, JOML을 runtime으로 노출한다. 일반 라이브러리 JAR에 종속 클래스는 없다. 테스트 플러그인은 Gson을 내부 패키지로 옮겼다. Shadow가 JOML Kotlin 메타데이터 중복 처리 경고를 냈지만 두 실행 모두 통과했다.
+- IntelliJ IDEA로 변경한 모듈 파일 17개를 검사했다. 오류와 일반 경고는 없었다. `PackResource`를 record로 바꾸라는 약한 제안 1건은 기존 생성·동등성 계약을 유지하려고 적용하지 않았다. 별도 소비자 소스는 IDE 콘텐츠 루트 밖이라 Gradle과 독립 JAR로 검증했다.
+
+### 실제 클라이언트
+
+[기존 실행 절차](mctest/README.md)대로 `:test-plugin:runServer --no-configuration-cache`, `-p verification/mctest runClient`, `node verification/mctest/control.mjs connect key=f1 capture`를 실행했다. Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1, 1280×720, GUI 배율 2에서 팩 SHA-1 `bc0f5d3ff16a4358a14f1e159ae6deade8cb8834`를 한 번 로드했다. 52개 정적 장면과 12개 동작에서 PNG 198장을 얻었다. 각 동작에서 12개 부위가 움직였고 스킨과 장비의 최대 위치 차이는 0이었다.
+
+[가죽 염색](evidence/api/dye-front.png), [트림](evidence/api/trim-front.png), [단일 장비 선택](evidence/api/sentry-front.png)을 포함한 대표 장면을 육안으로 확인했다. 기존 RPG 증거 중 같은 이름의 정적 이미지 17개에서 상단 140픽셀을 제외하고 비교했다. 15개는 픽셀이 일치했고, 두 이미지는 글린트와 관절 각도 장면에서 차이가 있었다. 이전 루트 증거의 스킨과 현재 전시의 기본 스킨은 다르다. 모든 장면의 픽셀 일치를 주장할 수 없다. 클라이언트 모델·텍스처 로드 오류는 없었다. 오프라인 계정의 Realms 인증 오류는 로컬 접속에 영향을 주지 않았다. 1.21.4와 26.3 클라이언트는 이번에 실행하지 않았다.
+
+디렉터리 규격은 [설계 초안](../docs/external-assets.md)에만 기록했다. 편집 디렉터리 로더와 자동 이전 기능은 추가하지 않았다.
+
 ## 모델 재사용과 CMD 비용
 
 기준은 PlayerModel `901378f81e440163bb9c495dee74fabce50d5e25`다. 공개 API와 바닐라·커스텀 공통 컴파일 경로를 유지했다. 아래 수치는 로컬 JDK 21.0.8에서 얻은 중앙값이다. 서버 틱, 네트워크, 클라이언트 FPS는 측정 범위에서 제외했다.

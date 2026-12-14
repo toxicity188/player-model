@@ -1,5 +1,6 @@
 package io.github.toxicity188.playermodel;
 
+import com.google.gson.Gson;
 import io.github.toxicity188.playermodel.blockbench.Blockbench;
 import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
@@ -28,6 +29,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -49,7 +51,13 @@ public final class PlayerModel {
     private final List<PackResource> resources;
 
     private PlayerModel(Builder builder) {
-        var pack = new Pack(builder.namespace, builder.version, builder.naming);
+        var pack = new Pack(
+            builder.namespace,
+            builder.version,
+            builder.naming,
+            builder.gson,
+            builder.omitMinecraftNamespace
+        );
         var compiler = new Equipment.Compiler(pack);
         if (builder.vanilla != null) {
             builder.vanilla.compile(compiler, builder.version);
@@ -120,7 +128,65 @@ public final class PlayerModel {
      * @since 1.0.0
      */
     public @NotNull CompiledParts equipment(@NotNull EquipmentData data) {
+        var parts = findEquipment(data);
+        if (parts == null) throw new IllegalArgumentException("Unknown equipment " + data.asset() + " in " + data.slot());
+        return parts;
+    }
+
+    /**
+     * Resolves a selection when the asset and slot are registered.
+     *
+     * @param data logical selection
+     * @return the selected parts, or null for an unknown asset or slot
+     * @throws IllegalArgumentException for an invalid texture, pattern or palette on registered equipment
+     * @since 1.0.0
+     */
+    public @Nullable CompiledParts findEquipment(@NotNull EquipmentData data) {
         return equipment.lookup(data);
+    }
+
+    /**
+     * Lists the available slots for every registered equipment asset, including wings.
+     *
+     * @return immutable snapshot with no iteration order guarantee
+     * @since 1.0.0
+     */
+    public @NotNull @Unmodifiable Map<ResourceKey, Set<EquipmentSlot>> equipmentSlots() {
+        return equipment.slots();
+    }
+
+    /**
+     * Lists named texture variants, excluding the implicit original bindings.
+     *
+     * @param asset logical equipment key
+     * @param slot equipment slot
+     * @return immutable unordered keys, empty for an unknown combination
+     * @since 1.0.0
+     */
+    public @NotNull @Unmodifiable Set<ResourceKey> textures(@NotNull ResourceKey asset, @NotNull EquipmentSlot slot) {
+        return equipment.textures(asset, slot);
+    }
+
+    /**
+     * Lists registered trim patterns.
+     *
+     * @param asset logical equipment key
+     * @param slot equipment slot
+     * @return immutable unordered keys, empty for an unknown combination
+     * @since 1.0.0
+     */
+    public @NotNull @Unmodifiable Set<ResourceKey> trims(@NotNull ResourceKey asset, @NotNull EquipmentSlot slot) {
+        return equipment.trims(asset, slot);
+    }
+
+    /**
+     * Lists shared trim palettes.
+     *
+     * @return immutable unordered map of keys to eight RGB values in CMD shade order
+     * @since 1.0.0
+     */
+    public @NotNull @Unmodifiable Map<ResourceKey, List<Integer>> trimPalettes() {
+        return equipment.palettes();
     }
 
     private record Source(
@@ -142,8 +208,37 @@ public final class PlayerModel {
         private UnaryOperator<String> naming = UnaryOperator.identity();
         private @Nullable VanillaAssets vanilla;
         private boolean binary;
+        private Gson gson = Inputs.DEFAULT_GSON;
+        private boolean omitMinecraftNamespace = true;
 
         private Builder() {}
+
+        /**
+         * Derives a compiler from the caller's Gson without changing it. Input field names,
+         * strict parsing and Blockbench numeric validation are fixed by the file formats.
+         * Adapters must be thread-safe and compatible with the source types.
+         *
+         * @param value Gson configuration for input binding and pack output
+         * @return this builder
+         * @since 1.0.0
+         */
+        public @NotNull Builder gson(@NotNull Gson value) {
+            gson = Objects.requireNonNull(value);
+            return this;
+        }
+
+        /**
+         * Controls Minecraft identifiers in JSON and matching CMD strings.
+         * Canonical resource keys and pack paths remain namespaced.
+         *
+         * @param value true by default, false to emit the full minecraft prefix
+         * @return this builder
+         * @since 1.0.0
+         */
+        public @NotNull Builder omitMinecraftNamespace(boolean value) {
+            omitMinecraftNamespace = value;
+            return this;
+        }
 
         /**
          * Selects the generated asset namespace.

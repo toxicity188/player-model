@@ -1,7 +1,11 @@
 package io.github.toxicity188.playermodel;
 
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
@@ -13,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
@@ -39,12 +44,12 @@ class BlockbenchTest {
         byte[] example = Files.readAllBytes(examples.resolve("assets/example/equipment/knight.bbmodel"));
         var templateFile = examples.resolve("template.bbmodel");
         var template = ResourceKey.parse("second:knight");
-        var builder = PlayerModel.builder().equipmentDirectory(examples);
+        var builder = PlayerModel.builder().omitMinecraftNamespace(false).equipmentDirectory(examples);
         try (var input = Files.newInputStream(templateFile)) {
             builder.equipment(template, input);
         }
         var model = builder.build();
-        var other = PlayerModel.builder().equipment(template, Files.readAllBytes(templateFile))
+        var other = PlayerModel.builder().omitMinecraftNamespace(false).equipment(template, Files.readAllBytes(templateFile))
             .equipment(ID, example);
         Arrays.fill(example, (byte) 0);
         var second = other.build();
@@ -81,6 +86,30 @@ class BlockbenchTest {
         assertEquals(List.of("second:knight"), requireNonNull(model.equipment(chest.asset(template).build()).part(PlayerLimb.CHEST)).strings());
         assertThrows(IllegalArgumentException.class, () -> model.equipment(chest.trim(ID, ID).build()));
         assertThrows(IllegalArgumentException.class, () -> builder.equipmentDirectory(examples).build());
+    }
+
+    @Test
+    void injectedGsonRetainsStrictBlockbenchNumbersAndWireNames() throws IOException {
+        var gson = new GsonBuilder()
+            .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE)
+            .registerTypeAdapter(Double.class, (JsonDeserializer<Double>) (json, type, context) -> 1.0)
+            .generateNonExecutableJson()
+            .setPrettyPrinting()
+            .create();
+        var builder = PlayerModel.builder().gson(gson);
+        var source = Inputs.json(Files.readAllBytes(Path.of("../examples/assets/example/equipment/knight.bbmodel")));
+        var model = builder.equipment(ID, source.toString().getBytes(StandardCharsets.UTF_8)).build();
+        PlayerModelTest.closed(model);
+        var item = model.resources().stream().filter(file -> file.path().contains("/items/")).findFirst().orElseThrow();
+        assertTrue(new String(item.bytes(), StandardCharsets.UTF_8).contains("\n"));
+        var resolution = source.getAsJsonObject("resolution");
+        for (var invalid : List.of(new JsonPrimitive("64"), new JsonPrimitive(65537))) {
+            resolution.add("width", invalid);
+            var bytes = source.toString().getBytes(StandardCharsets.UTF_8);
+            var error = assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().gson(gson).equipment(ID, bytes).build());
+            assertTrue(error.getMessage().contains("number"), error::getMessage);
+        }
+        assertEquals(1.0, gson.fromJson("42", Double.class));
     }
 
     private static JsonObject model(String path) {

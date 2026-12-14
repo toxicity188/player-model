@@ -1,10 +1,10 @@
 package io.github.toxicity188.playermodel.pack;
 
 import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.internal.Inputs;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.nio.charset.StandardCharsets;
@@ -24,13 +24,22 @@ import java.util.function.UnaryOperator;
  */
 @ApiStatus.Internal
 public final class Pack {
-    private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
+    public final Gson gson;
+    public final boolean omitMinecraftNamespace;
     private final Map<String, PackResource> entries = new TreeMap<>();
     private final String namespace;
     private final UnaryOperator<String> naming;
     public final boolean baseline;
 
-    public Pack(String namespace, String version, UnaryOperator<String> naming) {
+    public Pack(
+        String namespace,
+        String version,
+        UnaryOperator<String> naming,
+        Gson gson,
+        boolean omitMinecraftNamespace
+    ) {
+        this.gson = Inputs.schema(gson);
+        this.omitMinecraftNamespace = omitMinecraftNamespace;
         this.namespace = namespace;
         this.naming = naming;
         baseline = version.equals("1.21.4");
@@ -44,31 +53,36 @@ public final class Pack {
             switch (value) {
                 case JsonElement json -> result.add(name, json);
                 case String text -> result.addProperty(name, text);
-                case Integer number -> result.addProperty(name, number);
-                case null, default -> result.add(name, JSON.toJsonTree(value));
+                case Number number -> result.addProperty(name, number);
+                // Geometry literals use the Minecraft schema even with custom scalar adapters.
+                case null, default -> result.add(name, Inputs.DEFAULT_GSON.toJsonTree(value));
             }
         }
         return result;
     }
 
-    public static JsonObject composite(JsonArray models) {
-        return object("type", "minecraft:composite", "models", models);
+    public String minecraft(String path) {
+        return omitMinecraftNamespace ? path : "minecraft:" + path;
     }
 
-    public static JsonObject empty() {
-        return object("type", "minecraft:empty");
+    public JsonObject composite(JsonArray models) {
+        return object("type", minecraft("composite"), "models", models);
     }
 
-    public static JsonObject tint(int index) {
-        return object("type", "minecraft:custom_model_data", "index", index, "default", 0xFFFFFF);
+    public JsonObject empty() {
+        return object("type", minecraft("empty"));
     }
 
-    public static JsonObject select(int index, JsonArray cases) {
+    public JsonObject tint(int index) {
+        return object("type", minecraft("custom_model_data"), "index", index, "default", 0xFFFFFF);
+    }
+
+    public JsonObject select(int index, JsonArray cases) {
         return object(
             "type",
-            "minecraft:select",
+            minecraft("select"),
             "property",
-            "minecraft:custom_model_data",
+            minecraft("custom_model_data"),
             "index",
             index,
             "cases",
@@ -98,7 +112,7 @@ public final class Pack {
 
     public String texture(byte[] png) {
         var path = "item/" + naming.apply("player/" + digest("SHA-256", png));
-        return write("textures", path, ".png", png).toString();
+        return write("textures", path, ".png", png).format(omitMinecraftNamespace);
     }
 
     public ResourceKey item(String name, JsonObject model) {
@@ -110,23 +124,26 @@ public final class Pack {
         if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
         var bytes = encode(model);
         var path = "item/" + naming.apply("player/" + digest("SHA-256", bytes));
-        return write("models", path, ".json", bytes).toString();
+        return write("models", path, ".json", bytes).format(omitMinecraftNamespace);
     }
 
-    public static JsonObject reference(String id, int index) {
+    public JsonObject reference(String id, int index) {
         var tints = new JsonArray(1);
         if (index >= 0) tints.add(tint(index));
         return reference(id, tints);
     }
 
-    public static JsonObject reference(String id, JsonArray tints) {
-        var reference = object("type", "minecraft:model", "model", id);
+    public JsonObject reference(String id, JsonArray tints) {
+        var reference = object("type", minecraft("model"), "model", id);
         if (!tints.isEmpty()) reference.add("tints", tints);
         return reference;
     }
 
-    private static byte[] encode(JsonObject json) {
-        return JSON.toJson(json).getBytes(StandardCharsets.UTF_8);
+    private byte[] encode(JsonObject json) {
+        var text = gson.toJson(json);
+        // Gson's optional non-executable prefix is not part of the JSON document.
+        if (!text.startsWith("{")) text = text.substring(text.indexOf('{'));
+        return text.getBytes(StandardCharsets.UTF_8);
     }
 
     public List<PackResource> resources() {

@@ -11,9 +11,12 @@ import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinLayer;
 import io.github.toxicity188.playermodel.skin.SkinType;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 
 import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -132,6 +135,38 @@ public class PlayerModelTest {
     }
 
     @Test
+    void packStreamsCannotExposeOwnedBytes() throws IOException {
+        var resource = MODEL.resources().getFirst();
+        var original = resource.bytes();
+        assertEquals(original.length, resource.size());
+        var sink = new OutputStream() {
+            @Override
+            public void write(int value) {
+                fail("Expected a bulk write");
+            }
+
+            @Override
+            public void write(byte @NotNull [] bytes, int offset, int length) {
+                assertArrayEquals(original, bytes);
+                bytes[offset]++;
+            }
+
+            @Override
+            public void close() {
+                fail("Caller owns the stream");
+            }
+        };
+        resource.writeTo(sink);
+        try (var stream = resource.openStream()) {
+            assertEquals(original.length, stream.transferTo(sink));
+        }
+        assertArrayEquals(original, resource.bytes());
+        try (var stream = resource.openStream()) {
+            assertArrayEquals(original, stream.readAllBytes());
+        }
+    }
+
+    @Test
     void validation() {
         for (var key : List.of("Upper:x", "x:/foo", "x:a/../b", "x:a//b", "x:.", "bad:", "x:a:b", "x:a\\b")) {
             assertThrows(IllegalArgumentException.class, () -> ResourceKey.parse(key));
@@ -183,7 +218,7 @@ public class PlayerModelTest {
         if (element.isJsonArray()) element.getAsJsonArray().forEach(child -> checkItem(child, paths));
         if (!element.isJsonObject()) return;
         var object = element.getAsJsonObject();
-        if (object.has("type") && object.get("type").getAsString().equals("minecraft:model")) {
+        if (object.has("type") && ResourceKey.parse(object.get("type").getAsString()).equals(ResourceKey.parse("model"))) {
             var key = ResourceKey.parse(object.get("model").getAsString());
             assertTrue(paths.contains("assets/" + key.namespace() + "/models/" + key.path() + ".json"));
         }

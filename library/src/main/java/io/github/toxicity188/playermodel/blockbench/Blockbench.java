@@ -122,7 +122,7 @@ public final class Blockbench {
         @Nullable Path file
     ) {
         try {
-            new Blockbench(compiler, key, BlockbenchData.parse(bytes), root, file);
+            new Blockbench(compiler, key, BlockbenchData.parse(compiler.gson(), bytes), root, file);
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("Parsing " + key + (file == null ? "" : " at " + file) + ": " + e.getMessage(), e);
         }
