@@ -1,7 +1,9 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.model;
 
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -9,15 +11,30 @@ import java.util.Map;
 
 /**
  * Immutable display data, ordered by the corresponding enum.
+ *
  * @param parts limb models with geometry
  * @param wings separate static wing models
  * @since 1.0.0
  */
-public record CompiledParts(@NotNull Map<PlayerLimb, ModelData> parts, @NotNull Map<Wing, ModelData> wings) {
-    /** Explicitly empty equipment, for clearing a slot. */
+public record CompiledParts(
+    @NotNull @Unmodifiable Map<PlayerLimb, ModelData> parts,
+    @NotNull @Unmodifiable Map<Wing, ModelData> wings
+) {
+    /**
+     * Explicitly empty equipment, for clearing a slot.
+     *
+     * @since 1.0.0
+     */
     public static final CompiledParts EMPTY = new CompiledParts(Map.of(), Map.of());
 
-    /** Snapshots both input maps. */
+    /**
+     * Copies both maps in enum order. Missing keys denote absent geometry.
+     *
+     * @param parts limb models to copy
+     * @param wings wing models to copy
+     * @throws NullPointerException if a map, key or value is null
+     * @since 1.0.0
+     */
     public CompiledParts {
         parts = copy(PlayerLimb.class, parts);
         wings = copy(Wing.class, wings);
@@ -31,10 +48,12 @@ public record CompiledParts(@NotNull Map<PlayerLimb, ModelData> parts, @NotNull 
 
     /**
      * Looks up a single limb.
+     *
      * @param limb anatomical limb
      * @return display data or null for an absent limb
      * @since 1.0.0
      */
+    @Contract(pure = true)
     public @Nullable ModelData part(@NotNull PlayerLimb limb) {
         return parts.get(limb);
     }

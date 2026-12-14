@@ -1,25 +1,39 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.skin;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import static io.github.toxicity188.playermodel.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.*;
 
-final class Skins {
+/**
+ * Compiles skin presets and indexes their pixels.
+ *
+ * @hidden
+ */
+@ApiStatus.Internal
+public final class Skins {
     private static final List<Float> ALPHA = List.of(0f, 1f, 2f);
     private final EnumMap<PlayerLimb, Part> classic = new EnumMap<>(PlayerLimb.class);
     private final EnumMap<PlayerLimb, Part> slim = new EnumMap<>(PlayerLimb.class);
     private final boolean binary;
 
-    Skins(Pack pack, boolean binary) {
+    public Skins(Pack pack, boolean binary) {
         this.binary = binary;
         var uv = Inputs.preset("skin.json");
         var white = pixel(pack, 0xFFFFFFFF);
@@ -38,7 +52,11 @@ final class Skins {
         return pack.texture(Inputs.png(image));
     }
 
-    private record Part(ResourceKey key, int[] pixels, int base) {}
+    private record Part(
+        ResourceKey key,
+        int[] pixels,
+        int base
+    ) {}
 
     private Part compile(Pack pack, PlayerLimb limb, String name, JsonObject table, String white, String translucent) {
         var layers = table.getAsJsonArray(name);
@@ -101,12 +119,12 @@ final class Skins {
                             var opaque = pack.model(single, white, index);
                             models.add(binary
                                 ? object("type", "minecraft:condition", "property", "minecraft:custom_model_data",
-                                    "index", index - base, "on_true", opaque, "on_false", empty())
+                                "index", index - base, "on_true", opaque, "on_false", empty())
                                 : object("type", "minecraft:range_dispatch", "property", "minecraft:custom_model_data",
-                                    "index", index - base, "fallback", empty(), "entries", List.of(
-                                        object("threshold", 1, "model", pack.model(single, translucent, index)),
-                                        object("threshold", 2, "model", opaque)
-                                    )));
+                                "index", index - base, "fallback", empty(), "entries", List.of(
+                                    object("threshold", 1, "model", pack.model(single, translucent, index)),
+                                    object("threshold", 2, "model", opaque)
+                                )));
                         }
                     }
                 }
@@ -120,7 +138,7 @@ final class Skins {
         return new Part(key, pixels.stream().mapToInt(Integer::intValue).toArray(), base);
     }
 
-    CompiledParts encode(BufferedImage image, SkinType type, Set<SkinLayer> enabled) {
+    public CompiledParts encode(BufferedImage image, SkinType type, Set<SkinLayer> enabled) {
         Objects.requireNonNull(type);
         if (image.getWidth() != 64 || image.getHeight() != 64 && image.getHeight() != 32) {
             throw new IllegalArgumentException("Expected 64x64 or legacy 64x32 skin");
@@ -146,7 +164,7 @@ final class Skins {
             }
             result.put(limb, new ModelData(part.key, List.of(), colors, floats, flags));
         });
-        return new CompiledParts(result, java.util.Map.of());
+        return new CompiledParts(result, Map.of());
     }
 
     private static void mirror(int[] pixels, int source, int target) {

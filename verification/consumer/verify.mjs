@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
 const dir = resolve("build/consumer");
-mkdirSync(dir + "/src/main/java", {recursive:true});
+mkdirSync(dir + "/src/main/java", { recursive: true });
 copyFileSync("verification/consumer/Consumer.java", dir + "/src/main/java/Consumer.java");
 writeFileSync(dir + "/settings.gradle.kts", 'rootProject.name = "consumer"\n');
 writeFileSync(dir + "/build.gradle.kts", `
@@ -27,5 +27,8 @@ tasks.run {
 const windows = process.platform === "win32";
 const args = ["-p", "build/consumer", "run", "--console=plain"];
 if (process.argv.includes("--download")) args.push("-Pdownload");
-execFileSync(windows ? "cmd.exe" : "bash", windows ? ["/d","/c","gradlew.bat", ...args] : ["gradlew", ...args],
-    {stdio:"inherit"});
+execFileSync(
+    windows ? "cmd.exe" : "bash",
+    windows ? ["/d", "/c", "gradlew.bat", ...args] : ["gradlew", ...args],
+    { stdio: "inherit" }
+);

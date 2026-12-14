@@ -1,8 +1,18 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.blockbench;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData;
+import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Group;
+import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Properties;
+import io.github.toxicity188.playermodel.equipment.Equipment;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 
@@ -12,35 +22,40 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
-import static io.github.toxicity188.playermodel.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.*;
 
-final class Blockbench {
+/**
+ * Emits limb-local equipment from resolved Blockbench nodes.
+ *
+ * @hidden
+ */
+@ApiStatus.Internal
+public final class Blockbench {
     private static final Set<String> FACES = Set.of("north", "south", "east", "west", "up", "down");
     private static final String PNG = "data:image/png;base64,";
-    private final Map<String, JsonObject> elements = new HashMap<>();
-    private final Map<String, JsonObject> groups = new HashMap<>();
-    private final Set<String> identifiers = new HashSet<>();
-    private final Set<String> visited = new HashSet<>();
     private final List<Texture> textures = new ArrayList<>();
     private final JsonObject bindings = new JsonObject();
     private final Map<PlayerLimb, Map<List<Double>, JsonArray>> parts = new EnumMap<>(PlayerLimb.class);
-    private final boolean modern;
     private final Pack pack;
 
-    private record Texture(double width, double height) {}
+    private record Texture(
+        double width,
+        double height
+    ) {}
 
-    private record Cube(JsonObject element, List<Double> fixed) {}
+    private record Cube(
+        JsonObject element,
+        List<Double> fixed
+    ) {}
 
-    static void directory(Equipment.Compiler compiler, Path directory) {
+    public static void directory(Equipment.Compiler compiler, Path directory) {
         try {
             var root = directory.toRealPath();
             var assets = root.resolve("assets");
@@ -50,7 +65,9 @@ final class Blockbench {
                     var path = assets.relativize(file);
                     if (Files.isSymbolicLink(file)) throw new IOException("Symbolic link " + path);
                     if (path.getNameCount() < 3 || !path.getName(1).toString().equals("equipment")
-                        || !file.toString().endsWith(".bbmodel")) continue;
+                        || !file.toString().endsWith(".bbmodel")) {
+                        continue;
+                    }
                     var name = path.subpath(2, path.getNameCount()).toString().replace('\\', '/');
                     var key = ResourceKey.of(path.getName(0).toString(), name.substring(0, name.length() - 8));
                     compile(compiler, key, read(root, file), root, file);
@@ -69,34 +86,43 @@ final class Blockbench {
         }
     }
 
-    static void compile(Equipment.Compiler compiler, ResourceKey key, byte[] bytes, Path root, Path file) {
+    public static void compile(Equipment.Compiler compiler, ResourceKey key, byte[] bytes) {
+        compile(compiler, key, bytes, null, null);
+    }
+
+    private static void compile(
+        Equipment.Compiler compiler,
+        ResourceKey key,
+        byte[] bytes,
+        @Nullable Path root,
+        @Nullable Path file
+    ) {
         try {
-            new Blockbench(compiler, key, Inputs.json(bytes), root, file);
+            new Blockbench(compiler, key, BlockbenchData.parse(bytes), root, file);
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("Parsing " + key + (file == null ? "" : " at " + file) + ": " + e.getMessage(), e);
         }
     }
 
-    private Blockbench(Equipment.Compiler compiler, ResourceKey key, JsonObject data, Path root, Path file) throws IOException {
+    private Blockbench(
+        Equipment.Compiler compiler,
+        ResourceKey key,
+        BlockbenchData data,
+        @Nullable Path root,
+        @Nullable Path file
+    ) throws IOException {
         pack = compiler.pack;
-        var version = data.getAsJsonObject("meta").get("format_version").getAsString();
-        if (!version.matches("[45]\\.\\d+(\\.\\d+)?")) throw new IllegalArgumentException("Unsupported Blockbench " + version);
-        modern = version.startsWith("5.");
-        var resolution = data.getAsJsonObject("resolution");
-        var images = data.getAsJsonArray("textures");
-        if (images.size() > 128) throw new IllegalArgumentException("Too many textures");
-        for (var entry : images) {
-            var texture = entry.getAsJsonObject();
-            if (texture.has("uuid")) register(texture);
-            var source = string(texture, "source", "");
+        var resolution = data.resolution();
+        for (var texture : data.textures()) {
+            var source = Objects.requireNonNullElse(texture.source(), "");
             byte[] bytes;
             if (source.startsWith(PNG)) {
                 bytes = Base64.getDecoder().decode(source.substring(PNG.length()));
             } else {
-                var path = string(texture, "relative_path", "");
-                if (path.isEmpty()) path = string(texture, "path", source);
+                var path = Objects.requireNonNullElse(texture.relativePath(), "");
+                if (path.isEmpty()) path = Objects.requireNonNullElse(texture.path(), source);
                 path = path.replace('\\', '/');
-                if (root == null || path.isBlank() || path.contains(":") || path.startsWith("/")
+                if (root == null || file == null || path.isBlank() || path.contains(":") || path.startsWith("/")
                     || List.of(path.split("/")).contains("..") || !path.endsWith(".png")) {
                     throw new IllegalArgumentException("Invalid relative texture " + path);
                 }
@@ -106,48 +132,29 @@ final class Blockbench {
             var id = pack.texture(bytes);
             if (textures.isEmpty()) bindings.addProperty("particle", id);
             bindings.addProperty(Integer.toString(textures.size()), id);
-            double width = number(texture.has("uv_width") ? texture.get("uv_width") : resolution.get("width"));
-            double height = number(texture.has("uv_height") ? texture.get("uv_height") : resolution.get("height"));
+            double width = texture.uvWidth() != null ? texture.uvWidth() : resolution.width();
+            double height = texture.uvHeight() != null ? texture.uvHeight() : resolution.height();
             if (width < 1 || height < 1) throw new IllegalArgumentException("Invalid UV resolution");
             textures.add(new Texture(width, height));
         }
-        for (var entry : data.getAsJsonArray("elements")) {
-            var cube = entry.getAsJsonObject();
-            var id = register(cube);
-            if (!string(cube, "type", "cube").equals("cube")) throw new IllegalArgumentException("Unsupported element " + id);
-            elements.put(id, cube);
-        }
-        if (modern) {
-            for (var entry : data.getAsJsonArray("groups")) {
-                var group = entry.getAsJsonObject();
-                groups.put(register(group), group);
+        if (data.outliner().isEmpty()) throw new IllegalArgumentException("No equipment slots");
+        for (var node : data.outliner()) {
+            if (!(node instanceof Group(var properties, var children))) {
+                throw new IllegalArgumentException("Expected slot group");
             }
-        }
-        int count = 0;
-        for (var entry : data.getAsJsonArray("outliner")) {
-            var node = entry.getAsJsonObject();
-            var group = group(node);
-            if (!visible(group)) {
-                skip(node);
-                continue;
-            }
-            var slot = switch (group.get("name").getAsString()) {
+            var slot = switch (Objects.requireNonNull(properties.name(), "Missing slot name")) {
                 case "helmet" -> EquipmentSlot.HEAD;
                 case "chestplate" -> EquipmentSlot.CHEST;
                 case "leggings" -> EquipmentSlot.LEGS;
                 case "boots" -> EquipmentSlot.FEET;
-                default -> throw new IllegalArgumentException("Unknown slot group " + group.get("name"));
+                default -> throw new IllegalArgumentException("Unknown slot group " + properties.name());
             };
             parts.clear();
-            var transform = rotate(new Matrix4d(), group);
-            for (var child : node.getAsJsonArray("children")) {
-                var branch = child.getAsJsonObject();
-                var limbGroup = group(branch);
-                if (!visible(limbGroup)) {
-                    skip(branch);
-                    continue;
-                }
-                var name = limbGroup.get("name").getAsString();
+            var transform = rotate(new Matrix4d(), properties);
+            for (var child : children) {
+                if (!(child instanceof Group branch)) throw new IllegalArgumentException("Expected limb group");
+                var limbGroup = branch.properties();
+                var name = Objects.requireNonNull(limbGroup.name(), "Missing limb name");
                 var limb = PlayerLimb.valueOf(name.toUpperCase(Locale.ROOT));
                 if (!limb.name().toLowerCase(Locale.ROOT).equals(name)) throw new IllegalArgumentException("Invalid limb " + name);
                 walk(branch, limb, rotate(transform, limbGroup), false);
@@ -161,121 +168,61 @@ final class Blockbench {
                 batches.forEach((fixed, cubes) -> models.add(pack.model(cubes, bindings, tints, fixed)));
                 definition.add(limb, models.size() == 1 ? models.get(0).getAsJsonObject() : composite(models));
             });
-            count++;
-        }
-        if (count == 0) throw new IllegalArgumentException("No equipment slots");
-        for (var id : elements.keySet()) {
-            if (!visited.contains(id)) throw new IllegalArgumentException("Unreferenced cube " + id);
-        }
-        for (var id : groups.keySet()) {
-            if (!visited.contains(id)) throw new IllegalArgumentException("Unreferenced group " + id);
         }
     }
 
-    private String register(JsonObject object) {
-        var id = object.get("uuid").getAsString();
-        if (!UUID.fromString(id).toString().equalsIgnoreCase(id)) throw new IllegalArgumentException("Invalid UUID " + id);
-        if (!identifiers.add(id.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Duplicate UUID " + id);
-        return id;
-    }
-
-    private JsonObject group(JsonObject node) {
-        var id = modern ? node.get("uuid").getAsString() : register(node);
-        var result = modern ? groups.get(id) : node;
-        if (result == null || !visited.add(id)) throw new IllegalArgumentException("Missing or repeated group " + id);
-        return result;
-    }
-
-    private JsonObject cube(String id) {
-        var cube = elements.get(id);
-        if (cube == null || !visited.add(id)) throw new IllegalArgumentException("Missing or repeated cube " + id);
-        return cube;
-    }
-
-    private void skip(JsonObject node) {
-        for (var child : node.getAsJsonArray("children")) {
-            if (child.isJsonPrimitive()) cube(child.getAsString());
-            else {
-                group(child.getAsJsonObject());
-                skip(child.getAsJsonObject());
-            }
-        }
-    }
-
-    private static boolean visible(JsonObject object) {
-        return (!object.has("export") || object.get("export").getAsBoolean())
-            && (!object.has("visibility") || object.get("visibility").getAsBoolean());
-    }
-
-    private void walk(JsonObject node, PlayerLimb limb, Matrix4d parent, boolean dyed) {
-        for (var child : node.getAsJsonArray("children")) {
-            if (child.isJsonObject()) {
-                var nested = child.getAsJsonObject();
-                var group = group(nested);
-                if (!visible(group)) skip(nested);
-                else walk(nested, limb, rotate(parent, group), dyed || "dyed".equals(string(group, "name", "")));
-            } else {
-                var id = child.getAsString();
-                var cube = cube(id);
-                if (!visible(cube)) continue;
+    private void walk(Group node, PlayerLimb limb, Matrix4d parent, boolean dyed) {
+        for (var child : node.children()) {
+            var properties = child.properties();
+            if (child instanceof Group nested) {
+                walk(nested, limb, rotate(parent, properties), dyed || "dyed".equals(properties.name()));
+            } else if (child instanceof BlockbenchData.Cube cube) {
                 try {
-                    var element = element(cube, limb, rotate(parent, cube), dyed);
+                    var element = element(cube.geometry(), limb, rotate(parent, properties), dyed);
                     parts.computeIfAbsent(limb, ignored -> new LinkedHashMap<>())
                         .computeIfAbsent(element.fixed, ignored -> new JsonArray()).add(element.element);
                 } catch (RuntimeException e) {
-                    throw new IllegalArgumentException(limb + " cube " + id + ": " + e.getMessage(), e);
+                    throw new IllegalArgumentException(limb + " cube " + properties.uuid() + ": " + e.getMessage(), e);
                 }
             }
         }
     }
 
-    private static String string(JsonObject object, String name, String fallback) {
-        return object.has(name) && !object.get(name).isJsonNull() ? object.get(name).getAsString() : fallback;
+    private static Vector3d vector(List<Double> values, String key) {
+        if (values.size() != 3) throw new IllegalArgumentException("Invalid " + key);
+        return new Vector3d(values.get(0), values.get(1), values.get(2));
     }
 
-    private static double number(JsonElement value) {
-        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("Expected number");
-        double number = value.getAsDouble();
-        if (!Double.isFinite(number) || Math.abs(number) > 65536) throw new IllegalArgumentException("Invalid number " + value);
-        return number;
-    }
-
-    private static Vector3d vector(JsonObject object, String key) {
-        var array = object.getAsJsonArray(key);
-        if (array.size() != 3) throw new IllegalArgumentException("Invalid " + key);
-        return new Vector3d(number(array.get(0)), number(array.get(1)), number(array.get(2)));
-    }
-
-    private static Matrix4d rotate(Matrix4d parent, JsonObject object) {
-        if (!object.has("rotation")) return parent;
-        var angles = vector(object, "rotation").mul(Math.PI / 180);
-        var pivot = object.has("origin") ? vector(object, "origin") : new Vector3d();
+    private static Matrix4d rotate(Matrix4d parent, Properties properties) {
+        if (properties.rotation() == null) return parent;
+        var angles = vector(properties.rotation(), "rotation").mul(Math.PI / 180);
+        var pivot = properties.origin() == null ? new Vector3d() : vector(properties.origin(), "origin");
         return new Matrix4d(parent).translate(pivot).rotateZYX(angles.z, angles.y, angles.x)
             .translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
-    private Cube element(JsonObject cube, PlayerLimb limb, Matrix4d transform, boolean dyed) {
-        var from = vector(cube, "from");
-        var to = vector(cube, "to");
-        double inflate = cube.has("inflate") ? number(cube.get("inflate")) : 0;
+    private Cube element(BlockbenchData.Geometry cube, PlayerLimb limb, Matrix4d transform, boolean dyed) {
+        var from = vector(cube.from(), "from");
+        var to = vector(cube.to(), "to");
+        double inflate = cube.inflate() != null ? cube.inflate() : 0;
         var half = new Vector3d(to).sub(from).mul(0.5).add(inflate, inflate, inflate);
         if (half.x < 0 || half.y < 0 || half.z < 0) throw new IllegalArgumentException("Inverted cube");
         var center = transform.transformPosition(from.lerp(to, 0.5)).add(8 - limb.x(), 8 - limb.y(), 8);
         var faces = new JsonObject();
-        for (var entry : cube.getAsJsonObject("faces").entrySet()) {
-            var face = entry.getValue().getAsJsonObject();
+        for (var entry : cube.faces().entrySet()) {
+            var face = entry.getValue();
             if (!FACES.contains(entry.getKey())) throw new IllegalArgumentException("Invalid face " + entry.getKey());
-            if (face.has("texture") && face.get("texture").isJsonNull()) continue;
-            double index = number(face.get("texture"));
+            if (face.texture() == null) continue;
+            double index = face.texture();
             if (index != (int) index || index < 0 || index >= textures.size()) throw new IllegalArgumentException("Invalid texture " + index);
             var texture = textures.get((int) index);
-            var input = face.getAsJsonArray("uv");
+            var input = face.uv();
             if (input.size() != 4) throw new IllegalArgumentException("Invalid UV");
             var uv = new JsonArray();
-            for (int i = 0; i < 4; i++) uv.add(number(input.get(i)) * 16 / (i % 2 == 0 ? texture.width : texture.height));
+            for (int i = 0; i < 4; i++) uv.add(input.get(i) * 16 / (i % 2 == 0 ? texture.width : texture.height));
             var result = object("uv", uv, "texture", "#" + (int) index);
             if (dyed) result.addProperty("tintindex", 0);
-            double rotation = face.has("rotation") ? number(face.get("rotation")) : 0;
+            double rotation = face.rotation() != null ? face.rotation() : 0;
             if (rotation % 90 != 0 || rotation < 0 || rotation >= 360) throw new IllegalArgumentException("Invalid UV rotation");
             if (rotation != 0) result.addProperty("rotation", (int) rotation);
             faces.add(entry.getKey(), result);
@@ -326,7 +273,9 @@ final class Blockbench {
         var min = new Vector3d(center).sub(half);
         var max = new Vector3d(center).add(half);
         if (!center.isFinite() || Math.min(min.x, Math.min(min.y, min.z)) < -16
-            || Math.max(max.x, Math.max(max.y, max.z)) > 32) throw new IllegalArgumentException("Cube outside item bounds");
+            || Math.max(max.x, Math.max(max.y, max.z)) > 32) {
+            throw new IllegalArgumentException("Cube outside item bounds");
+        }
         return object("from", coordinates(min), "to", coordinates(max), "faces", faces);
     }
 

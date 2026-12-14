@@ -1,9 +1,11 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.pack;
 
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * One immutable resource owned by a compiled snapshot.
+ *
  * @since 1.0.0
  */
 public final class PackResource {
@@ -17,6 +19,7 @@ public final class PackResource {
 
     /**
      * Identifies the destination file.
+     *
      * @return slash-separated path relative to the pack root
      * @since 1.0.0
      */
@@ -26,9 +29,11 @@ public final class PackResource {
 
     /**
      * Copies the binary contents.
+     *
      * @return a new copy of the file
      * @since 1.0.0
      */
+    @Contract(value = "-> new", pure = true)
     public byte @NotNull [] bytes() {
         return bytes.clone();
     }

@@ -1,7 +1,14 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.equipment;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.Wing;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,20 +17,35 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 
-import static io.github.toxicity188.playermodel.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.*;
 
-final class Equipment {
-    record Key(ResourceKey asset, EquipmentSlot slot) {}
+/**
+ * Compiles equipment selectors and stores their runtime lookup table.
+ *
+ * @hidden
+ */
+@ApiStatus.Internal
+public final class Equipment {
+    private record Key(
+        ResourceKey asset,
+        EquipmentSlot slot
+    ) {}
 
-    private record Entry(CompiledParts defaults, List<Integer> dyes, Set<ResourceKey> trims) {}
+    private record Entry(
+        CompiledParts defaults,
+        List<Integer> dyes,
+        Set<ResourceKey> trims
+    ) {}
 
     private final Map<Key, Entry> entries = new HashMap<>();
     private final Map<ResourceKey, List<Integer>> palettes;
 
-    Equipment(Compiler compiler) {
+    public Equipment(Compiler compiler) {
         palettes = Map.copyOf(compiler.palettes);
         var items = new TreeMap<String, ResourceKey>();
         compiler.items.forEach((path, cases) -> {
@@ -35,16 +57,20 @@ final class Equipment {
             var limbs = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
             var wings = new EnumMap<Wing, ModelData>(Wing.class);
             var colors = colors(definition.dyes, null, null);
-            definition.paths.forEach((part, path) -> {
-                var model = new ModelData(items.get(path), List.of(key.asset.toString()), colors, List.of(), List.of());
-                if (part instanceof PlayerLimb limb) limbs.put(limb, model);
-                else wings.put((Wing) part, model);
-            });
+            Function<String, ModelData> model = path -> new ModelData(
+                items.get(path),
+                List.of(key.asset.toString()),
+                colors,
+                List.of(),
+                List.of()
+            );
+            definition.limbs.forEach((limb, path) -> limbs.put(limb, model.apply(path)));
+            definition.wings.forEach((wing, path) -> wings.put(wing, model.apply(path)));
             entries.put(key, new Entry(new CompiledParts(limbs, wings), List.copyOf(definition.dyes), Set.copyOf(definition.trims)));
         });
     }
 
-    CompiledParts lookup(EquipmentData selection) {
+    public CompiledParts lookup(EquipmentData selection) {
         var entry = entries.get(new Key(selection.asset(), selection.slot()));
         if (entry == null) throw new IllegalArgumentException("Unknown equipment " + selection.asset() + " in " + selection.slot());
         if (selection.pattern() == null && selection.color() == null) return entry.defaults;
@@ -53,7 +79,7 @@ final class Equipment {
             if (!entry.trims.contains(selection.pattern())) {
                 throw new IllegalArgumentException("Unsupported trim " + selection.pattern() + " on " + selection.asset());
             }
-            var material = selection.material();
+            var material = Objects.requireNonNull(selection.material());
             if (material.equals(selection.asset())) {
                 palette = palettes.get(ResourceKey.of(material.namespace(), material.path() + "_darker"));
             }
@@ -81,17 +107,26 @@ final class Equipment {
         return List.copyOf(values);
     }
 
-    static final class Compiler {
-        final Pack pack;
-        final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
+    /**
+     * Collects definitions and detects duplicate asset and slot pairs.
+     *
+     * @hidden
+     */
+    public static final class Compiler {
+        public final Pack pack;
+        private final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
         private final Map<String, Map<ResourceKey, JsonObject>> items = new TreeMap<>();
         private final Map<Key, Definition> definitions = new HashMap<>();
 
-        Compiler(Pack pack) {
+        public Compiler(Pack pack) {
             this.pack = pack;
         }
 
-        Definition define(ResourceKey asset, EquipmentSlot slot, Set<ResourceKey> trims) {
+        public void palette(ResourceKey key, List<Integer> colors) {
+            palettes.put(key, colors);
+        }
+
+        public Definition define(ResourceKey asset, EquipmentSlot slot, Set<ResourceKey> trims) {
             var key = new Key(asset, slot);
             var definition = new Definition(key, trims, items);
             if (definitions.putIfAbsent(key, definition) != null) {
@@ -101,20 +136,26 @@ final class Equipment {
         }
     }
 
-    static final class Definition {
+    /**
+     * Allocates material indices for one asset and slot.
+     *
+     * @hidden
+     */
+    public static final class Definition {
         private final Key key;
         private final Set<ResourceKey> trims;
         private final Map<String, Map<ResourceKey, JsonObject>> items;
-        private final Map<Enum<?>, String> paths = new HashMap<>();
+        private final Map<PlayerLimb, String> limbs = new EnumMap<>(PlayerLimb.class);
+        private final Map<Wing, String> wings = new EnumMap<>(Wing.class);
         private final List<Integer> dyes = new ArrayList<>();
 
-        Definition(Key key, Set<ResourceKey> trims, Map<String, Map<ResourceKey, JsonObject>> items) {
+        private Definition(Key key, Set<ResourceKey> trims, Map<String, Map<ResourceKey, JsonObject>> items) {
             this.key = key;
             this.trims = trims;
             this.items = items;
         }
 
-        int dye(int value) {
+        public int dye(int value) {
             int index = dyes.indexOf(value);
             if (index < 0) {
                 index = dyes.size();
@@ -123,10 +164,18 @@ final class Equipment {
             return index == 0 ? 0 : 8 + index;
         }
 
-        void add(Enum<?> part, JsonObject model) {
+        public void add(PlayerLimb limb, JsonObject model) {
+            limbs.put(limb, register(limb.name(), model));
+        }
+
+        public void add(Wing wing, JsonObject model) {
+            wings.put(wing, register(wing.name(), model));
+        }
+
+        private String register(String part, JsonObject model) {
             var path = ("equipment/" + key.slot + "/" + part).toLowerCase(Locale.ROOT);
-            paths.put(part, path);
             items.computeIfAbsent(path, ignored -> new TreeMap<>()).put(key.asset, model);
+            return path;
         }
     }
 }

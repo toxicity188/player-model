@@ -1,7 +1,15 @@
 package io.github.toxicity188.playermodel.demo;
 
 import com.sun.net.httpserver.HttpServer;
-import io.github.toxicity188.playermodel.*;
+import io.github.toxicity188.playermodel.PlayerModel;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.Wing;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinType;
+import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -9,6 +17,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.WeatherType;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
@@ -17,8 +26,8 @@ import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Transformation;
@@ -26,20 +35,30 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.awt.image.BufferedImage;
-import javax.imageio.ImageIO;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
-import java.util.*;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.logging.Level;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 
-/** Disposable loopback-only Paper gallery. */
+/**
+ * Disposable loopback-only Paper gallery.
+ */
 public final class GalleryPlugin extends JavaPlugin implements Listener {
     private final List<Entity> displays = new ArrayList<>();
     private final Set<UUID> ready = new HashSet<>();
@@ -89,7 +108,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void publishPack() throws IOException, java.security.NoSuchAlgorithmException {
+    private void publishPack() throws IOException, NoSuchAlgorithmException {
         if (hash != null) return;
         var format = "[104,0]";
         var bytes = new ByteArrayOutputStream();
@@ -171,10 +190,43 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             return;
         }
         if (action.equals("pose") && args.length > 1) action = args[1];
-        if (!Set.of("gallery", "reference", "vanilla", "elytra", "classic", "slim", "bare", "joint", "empty",
-            "materials", "materials2", "dye", "trim", "custom", "native", "wings", "folded", "spread", "knight",
-            "second", "red", "blue", "leather", "iron", "diamond", "netherite", "copper", "gold", "chainmail",
-            "turtle_scute", "sentry", "spire", "glint", "skull", "pumpkin").contains(action)) {
+        if (!Set.of(
+            "gallery",
+            "reference",
+            "vanilla",
+            "elytra",
+            "classic",
+            "slim",
+            "bare",
+            "joint",
+            "empty",
+            "materials",
+            "materials2",
+            "dye",
+            "trim",
+            "custom",
+            "native",
+            "wings",
+            "folded",
+            "spread",
+            "knight",
+            "second",
+            "red",
+            "blue",
+            "leather",
+            "iron",
+            "diamond",
+            "netherite",
+            "copper",
+            "gold",
+            "chainmail",
+            "turtle_scute",
+            "sentry",
+            "spire",
+            "glint",
+            "skull",
+            "pumpkin"
+        ).contains(action)) {
             player.sendMessage("Use gallery, pose <name>, camera <view>, pack or clear.");
             return;
         }
@@ -182,7 +234,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         current = action;
         player.setGameMode(GameMode.SPECTATOR);
         player.setPlayerTime(6000, false);
-        player.setPlayerWeather(org.bukkit.WeatherType.CLEAR);
+        player.setPlayerWeather(WeatherType.CLEAR);
         var world = player.getWorld();
         for (int x = -8; x <= 8; x++) {
             for (int z = -8; z <= 8; z++) {
@@ -224,8 +276,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             default -> 180;
         };
         double angle = Math.toRadians(yaw);
-        player.teleport(new Location(player.getWorld(), distance * Math.sin(angle), 101 - player.getEyeHeight(),
-            -distance * Math.cos(angle), yaw, 0));
+        player.teleport(new Location(
+            player.getWorld(),
+            distance * Math.sin(angle),
+            101 - player.getEyeHeight(),
+            -distance * Math.cos(angle),
+            yaw,
+            0
+        ));
     }
 
     private void show(Player player, Location base, String scene) {
@@ -257,8 +315,13 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         render(base, skin, bent, false);
         if (Set.of("classic", "slim", "bare", "joint", "empty").contains(scene)) return;
         if (scene.equals("pumpkin") || scene.equals("skull")) {
-            display(base.clone().add(0, scene.equals("pumpkin") ? 26.25 / 16 : 30.8 / 16, 0), new ItemStack(scene.equals("pumpkin") ? Material.CARVED_PUMPKIN : Material.SKELETON_SKULL),
-                new Quaternionf().rotateY(scene.equals("skull") ? (float) Math.PI : 0), ItemDisplay.ItemDisplayTransform.HEAD);
+            boolean skull = scene.equals("skull");
+            display(
+                base.clone().add(0, (skull ? 30.8 : 26.25) / 16, 0),
+                new ItemStack(skull ? Material.SKELETON_SKULL : Material.CARVED_PUMPKIN),
+                new Quaternionf().rotateY(skull ? (float) Math.PI : 0),
+                ItemDisplay.ItemDisplayTransform.HEAD
+            );
             return;
         }
         if (scene.equals("folded") || scene.equals("spread")) {
@@ -266,8 +329,13 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             wings.wings().forEach((wing, data) -> {
                 int side = wing == Wing.LEFT ? 1 : -1;
                 float roll = (float) Math.toRadians(scene.equals("folded") ? 15 : 65);
-                display(base.clone().add(side * 4.6875 / 16, 22.5 / 16, -1.875 / 16), item(data, true),
-                    new Quaternionf().rotateZ(side * roll).rotateX((float) Math.toRadians(15)), ItemDisplay.ItemDisplayTransform.FIXED, 0.9375f);
+                display(
+                    base.clone().add(side * 4.6875 / 16, 22.5 / 16, -1.875 / 16),
+                    item(data, true),
+                    new Quaternionf().rotateZ(side * roll).rotateX((float) Math.toRadians(15)),
+                    ItemDisplay.ItemDisplayTransform.FIXED,
+                    0.9375f
+                );
             });
             return;
         }
@@ -338,19 +406,23 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
-                boolean overlay = y < 16 ? x >= 32 : y >= 32 && (y < 48 || x < 16 || x >= 48);
-                int color = y < 16 ? 0xE9A875 : y < 32 ? (x < 16 ? 0x334589 : x < 40 ? 0x218E99 : 0xCD5038)
-                    : x < 32 ? 0x433269 : 0x398963;
-                if (y < 16 && y < 10) color = 0x53301E;
-                if (y == 12 && (x == 9 || x == 14)) color = 0x131325;
-                if (x == 11 && y == 14) color = 0x952E43;
-                if (y >= 16 && (x + y) % 7 == 0) color ^= 0x171717;
-                int argb = 0xFF000000 | color;
-                if (overlay) argb = y % 6 == 3 ? 0xFFF5BE43 : x % 8 == 0 ? 0x80FFFFFF : 0;
-                image.setRGB(x, y, argb);
+                image.setRGB(x, y, pixel(x, y));
             }
         }
         return image;
+    }
+
+    private static int pixel(int x, int y) {
+        if (y < 16 ? x >= 32 : y >= 32 && (y < 48 || x < 16 || x >= 48)) {
+            return y % 6 == 3 ? 0xFFF5BE43 : x % 8 == 0 ? 0x80FFFFFF : 0;
+        }
+        if (y < 10) return 0xFF53301E;
+        if (y == 12 && (x == 9 || x == 14)) return 0xFF131325;
+        if (x == 11 && y == 14) return 0xFF952E43;
+        if (y < 16) return 0xFFE9A875;
+        int color = y < 32 ? (x < 16 ? 0xFF334589 : x < 40 ? 0xFF218E99 : 0xFFCD5038)
+            : x < 32 ? 0xFF433269 : 0xFF398963;
+        return (x + y) % 7 == 0 ? color ^ 0x171717 : color;
     }
 
     private void clear() {

@@ -1,6 +1,11 @@
 package io.github.toxicity188.playermodel;
 
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -8,10 +13,12 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
 
-import static io.github.toxicity188.playermodel.Pack.object;
+import static io.github.toxicity188.playermodel.pack.Pack.object;
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BlockbenchTest {
@@ -22,15 +29,17 @@ class BlockbenchTest {
     private static final String CUBE = "33333333-0000-4000-8000-000000000003";
 
     @Test
-    void exampleAndTemplateAreDeterministic() throws IOException {
-        byte[] example = Files.readAllBytes(Path.of("../examples/assets/example/equipment/knight.bbmodel"));
+    void exampleAndTemplateAreDeterministic() throws IOException, NoSuchAlgorithmException {
+        var examples = Path.of("..", "examples");
+        byte[] example = Files.readAllBytes(examples.resolve("assets/example/equipment/knight.bbmodel"));
+        var templateFile = examples.resolve("template.bbmodel");
         var template = ResourceKey.parse("second:knight");
-        var builder = PlayerModel.builder().equipmentDirectory(Path.of("../examples"));
-        try (var input = Files.newInputStream(Path.of("../examples/template.bbmodel"))) {
+        var builder = PlayerModel.builder().equipmentDirectory(examples);
+        try (var input = Files.newInputStream(templateFile)) {
             builder.equipment(template, input);
         }
         var model = builder.build();
-        var other = PlayerModel.builder().equipment(template, Files.readAllBytes(Path.of("../examples/template.bbmodel")))
+        var other = PlayerModel.builder().equipment(template, Files.readAllBytes(templateFile))
             .equipment(ID, example);
         Arrays.fill(example, (byte) 0);
         var second = other.build();
@@ -41,31 +50,80 @@ class BlockbenchTest {
             assertArrayEquals(file.bytes(), second.resources().get(i).bytes());
         }
         PlayerModelTest.closed(model);
+        assertEquals("8f7bd3b8de4c29f2fd7f0ff79c768a3602affb9e21dc580fe14355a9f06c443d", PlayerModelTest.fingerprint(model));
         var chest = EquipmentData.builder().slot(EquipmentSlot.CHEST).asset(ID);
         var parts = model.equipment(chest.build());
         assertSame(parts, model.equipment(chest.build()));
         assertNotNull(parts.part(PlayerLimb.LEFT_ARM));
         assertNull(parts.part(PlayerLimb.RIGHT_ARM));
-        assertEquals(List.of("example:knight"), parts.part(PlayerLimb.CHEST).strings());
-        assertEquals(List.of("second:knight"), model.equipment(chest.asset(template).build()).part(PlayerLimb.CHEST).strings());
+        assertEquals(List.of("example:knight"), requireNonNull(parts.part(PlayerLimb.CHEST)).strings());
+        assertEquals(List.of("second:knight"), requireNonNull(model.equipment(chest.asset(template).build()).part(PlayerLimb.CHEST)).strings());
         assertThrows(IllegalArgumentException.class, () -> model.equipment(chest.trim(ID, ID).build()));
-        assertThrows(IllegalArgumentException.class, () -> builder.equipmentDirectory(Path.of("../examples")).build());
+        assertThrows(IllegalArgumentException.class, () -> builder.equipmentDirectory(examples).build());
     }
 
     private static JsonObject model(String path) {
-        var cube = object("uuid", CUBE, "from", List.of(0, 22, 0), "to", List.of(2, 24, 2),
-            "inflate", 0.5, "faces", object("north", object("texture", 0, "rotation", 90, "uv", List.of(0, 4, 8, 12))));
-        return object(
-            "meta", object("format_version", "5.0"),
-            "resolution", object("width", 32, "height", 32),
-            "textures", List.of(object("relative_path", path)),
-            "elements", List.of(cube),
-            "groups", List.of(object("uuid", SLOT, "name", "helmet"),
-                object("uuid", LIMB, "name", "head"),
-                object("uuid", DYED, "name", "dyed", "origin", List.of(0, 23, 0), "rotation", List.of(0, 0, 90))),
-            "outliner", List.of(object("uuid", SLOT, "children", List.of(object("uuid", LIMB,
-                "children", List.of(object("uuid", DYED, "children", List.of(CUBE)))))))
+        var face = object("texture", 0, "rotation", 90, "uv", List.of(0, 4, 8, 12));
+        var cube = object("uuid", CUBE, "from", List.of(0, 22, 0), "to", List.of(2, 24, 2), "inflate", 0.5);
+        cube.add("faces", object("north", face));
+        var groups = List.of(
+            object("uuid", SLOT, "name", "helmet"),
+            object("uuid", LIMB, "name", "head"),
+            object("uuid", DYED, "name", "dyed", "origin", List.of(0, 23, 0), "rotation", List.of(0, 0, 90))
         );
+        var dyed = object("uuid", DYED, "children", List.of(CUBE));
+        var limb = object("uuid", LIMB, "children", List.of(dyed));
+        var slot = object("uuid", SLOT, "children", List.of(limb));
+        return object(
+            "meta",
+            object("format_version", "5.0"),
+            "resolution",
+            object("width", 32, "height", 32),
+            "textures",
+            List.of(object("relative_path", path)),
+            "elements",
+            List.of(cube),
+            "groups",
+            groups,
+            "outliner",
+            List.of(slot)
+        );
+    }
+
+    @Test
+    void inlineAndReferencedGroupsProduceTheSamePack(@TempDir Path root) throws IOException, NoSuchAlgorithmException {
+        var folder = Files.createDirectories(root.resolve("assets/acme/equipment"));
+        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        var file = folder.resolve("head.bbmodel");
+        var json = model("a.png");
+        var faces = json.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        faces.add("south", object("texture", null));
+        var builder = PlayerModel.builder().equipmentDirectory(root);
+        Files.writeString(file, json.toString());
+        var modern = PlayerModelTest.fingerprint(builder.build());
+
+        json.getAsJsonObject("meta").addProperty("format_version", "4.10");
+        var groups = json.remove("groups").getAsJsonArray();
+        var node = json.getAsJsonArray("outliner").get(0);
+        for (var group : groups) {
+            var branch = node.getAsJsonObject();
+            group.getAsJsonObject().entrySet().forEach(entry -> branch.add(entry.getKey(), entry.getValue()));
+            node = branch.getAsJsonArray("children").get(0);
+        }
+        Files.writeString(file, json.toString());
+        assertEquals(modern, PlayerModelTest.fingerprint(builder.build()));
+
+        var reference = "33333333-0000-4000-8000-000000000005";
+        json.getAsJsonArray("elements").add(object("uuid", reference));
+        var hidden = object("uuid", "33333333-0000-4000-8000-000000000004", "export", false, "children", List.of(reference));
+        json.getAsJsonArray("outliner").add(hidden);
+        Files.writeString(file, json.toString());
+        assertEquals(modern, PlayerModelTest.fingerprint(builder.build()));
+
+        hidden.getAsJsonArray("children").add(CUBE);
+        Files.writeString(file, json.toString());
+        var error = assertThrows(IllegalArgumentException.class, builder::build);
+        assertTrue(error.getMessage().contains("Missing or repeated cube " + CUBE));
     }
 
     @Test
@@ -112,6 +170,11 @@ class BlockbenchTest {
             json.toString().replace("\"width\":32", "\"width\":1e-310"),
             json.toString().replace("\"head\"", "\"neck\""),
             json.toString().replace("\"texture\":0", "\"texture\":9"),
+            json.toString().replace("\"texture\":0", "\"texture\":\"0\""),
+            json.toString().replace("\"texture\":0,", ""),
+            json.toString().replace("\"inflate\":0.5", "\"inflate\":null"),
+            json.toString().replace("\"rotation\":90", "\"rotation\":null"),
+            json + " {}",
             json.toString().replace("\"inflate\":0.5", "\"inflate\":1e500"),
             json.toString().replace("\"inflate\":0.5", "\"inflate\":40"),
             json.toString().replace("\"inflate\":0.5", "\"type\":\"mesh\""),

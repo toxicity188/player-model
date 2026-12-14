@@ -1,10 +1,11 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.pack;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import org.jetbrains.annotations.ApiStatus;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,21 +17,26 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 
-/** The model elements use Minecraft's limb-local coordinates and material indices. */
-final class Pack {
+/**
+ * Allocates resource paths and writes item definitions.
+ *
+ * @hidden
+ */
+@ApiStatus.Internal
+public final class Pack {
     private static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
     private final Map<String, PackResource> entries = new TreeMap<>();
     private final String namespace;
     private final UnaryOperator<String> naming;
-    final boolean baseline;
+    public final boolean baseline;
 
-    Pack(String namespace, String version, UnaryOperator<String> naming) {
+    public Pack(String namespace, String version, UnaryOperator<String> naming) {
         this.namespace = namespace;
         this.naming = naming;
         baseline = version.equals("1.21.4");
     }
 
-    static JsonObject object(Object... pairs) {
+    public static JsonObject object(Object... pairs) {
         var result = new JsonObject();
         for (int i = 0; i < pairs.length; i += 2) {
             var value = pairs[i + 1];
@@ -39,24 +45,34 @@ final class Pack {
         return result;
     }
 
-    static JsonObject composite(JsonArray models) {
+    public static JsonObject composite(JsonArray models) {
         return object("type", "minecraft:composite", "models", models);
     }
 
-    static JsonObject empty() {
+    public static JsonObject empty() {
         return object("type", "minecraft:empty");
     }
 
-    static JsonObject tint(int index) {
+    public static JsonObject tint(int index) {
         return object("type", "minecraft:custom_model_data", "index", index, "default", 0xFFFFFF);
     }
 
-    static JsonObject select(int index, JsonArray cases) {
-        return object("type", "minecraft:select", "property", "minecraft:custom_model_data",
-            "index", index, "cases", cases, "fallback", empty());
+    public static JsonObject select(int index, JsonArray cases) {
+        return object(
+            "type",
+            "minecraft:select",
+            "property",
+            "minecraft:custom_model_data",
+            "index",
+            index,
+            "cases",
+            cases,
+            "fallback",
+            empty()
+        );
     }
 
-    static String digest(String algorithm, byte[] bytes) {
+    public static String digest(String algorithm, byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(bytes));
         } catch (NoSuchAlgorithmException e) {
@@ -74,26 +90,26 @@ final class Pack {
         return key;
     }
 
-    String texture(byte[] png) {
+    public String texture(byte[] png) {
         var path = "item/" + naming.apply("player/" + digest("SHA-256", png));
         return write("textures", path, ".png", png).toString();
     }
 
-    ResourceKey item(String name, JsonObject model) {
+    public ResourceKey item(String name, JsonObject model) {
         return write("items", naming.apply("player/" + name), ".json", encode(object("model", model)));
     }
 
-    JsonObject model(JsonArray elements, String texture, int tint) {
+    public JsonObject model(JsonArray elements, String texture, int tint) {
         var tints = new JsonArray();
         if (tint >= 0) tints.add(tint(tint));
         return model(elements, object("0", texture, "particle", texture), tints);
     }
 
-    JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints) {
+    public JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints) {
         return model(elements, textures, tints, List.of());
     }
 
-    JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints, List<Double> fixed) {
+    public JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints, List<Double> fixed) {
         var model = object("textures", textures, "elements", elements);
         if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
         var bytes = encode(model);
@@ -108,7 +124,7 @@ final class Pack {
         return JSON.toJson(json).getBytes(StandardCharsets.UTF_8);
     }
 
-    List<PackResource> resources() {
+    public List<PackResource> resources() {
         return List.copyOf(entries.values());
     }
 }

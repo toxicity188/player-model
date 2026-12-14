@@ -6,7 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const client = new Client({ name: "playermodel", version: "1" });
 const artifacts = new URL("artifacts/", import.meta.url);
-await mkdir(artifacts, {recursive: true});
+await mkdir(artifacts, { recursive: true });
 await client.connect(new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL("node_modules/mctest-mcp/dist/index.js", import.meta.url))],
@@ -14,7 +14,7 @@ await client.connect(new StdioClientTransport({
 }));
 
 async function call(name, args = {}) {
-    const result = await client.callTool({name, arguments: args});
+    const result = await client.callTool({ name, arguments: args });
     if (result.isError) throw Error(result.content[0].text);
     const text = result.content.find(part => part.type === "text")?.text;
     if (name === "mc_screenshot") {
@@ -32,10 +32,10 @@ async function step(input) {
     const [op, value] = input.split("=");
     switch (op) {
         case "wait": return wait(Number(value));
-        case "connect": return call("mc_connect", {address:"127.0.0.1:25584", timeoutMs:30000});
-        case "shot": return call("mc_screenshot", {name:value, maxSize:768});
-        case "key": return call("mc_key", {key:value});
-        case "click": return call("mc_click_widget", {id:value});
+        case "connect": return call("mc_connect", { address: "127.0.0.1:25584", timeoutMs: 30000 });
+        case "shot": return call("mc_screenshot", { name: value, maxSize: 768 });
+        case "key": return call("mc_key", { key: value });
+        case "click": return call("mc_click_widget", { id: value });
         case "screen": return (await call("mc_snapshot")).screen;
         case "status": return call("mc_status");
         case "quit": return call("mc_quit");
@@ -54,7 +54,7 @@ async function gallery() {
     if (snapshot.screen?.simpleName === "PackConfirmScreen") {
         const accept = snapshot.widgets.find(widget => widget.text === "Yes");
         if (!accept) throw Error("No pack confirmation button");
-        await call("mc_click_widget", {id:accept.id});
+        await call("mc_click_widget", { id: accept.id });
     }
     const events = async () => (await readFile(log, "utf8")).slice(offset);
     for (let i = 0; i < 90; i++) {
@@ -62,24 +62,26 @@ async function gallery() {
         await wait(500);
     }
     if (!(await events()).includes("Gallery pack SUCCESSFULLY_LOADED")) throw Error("Pack was not loaded");
-    for (let i = 0; i < 60 && (await step("status")).overlay; i++) await wait(250);
+    for (let i = 0; i < 60 && (await step("status")).overlay; i++) {
+        await wait(250);
+    }
     if ((await step("status")).overlay) throw Error("Loading overlay still visible");
     await wait(1800);
     const shots = {
-        gallery: ["front","back"],
-        classic: ["front","side","back","close"],
-        slim: ["front","side"],
-        reference: ["front","back"],
-        materials: ["front","back"],
+        gallery: ["front", "back"],
+        classic: ["front", "side", "back", "close"],
+        slim: ["front", "side"],
+        reference: ["front", "back"],
+        materials: ["front", "back"],
         materials2: ["front"],
-        vanilla: ["front","back"],
+        vanilla: ["front", "back"],
         dye: ["front"],
-        trim: ["front","back"],
-        custom: ["front","back","close"],
-        joint: ["front","side"],
+        trim: ["front", "back"],
+        custom: ["front", "back", "close"],
+        joint: ["front", "side"],
         elytra: ["back"],
-        folded: ["back","side"],
-        spread: ["front","back"],
+        folded: ["back", "side"],
+        spread: ["front", "back"],
         native: ["front"],
         red: ["front"],
         blue: ["front"],

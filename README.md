@@ -30,10 +30,32 @@ dependencies {
 
 Runtime dependencies are Gson 2.15.0 and JOML 1.10.9. The [consumer fixture](verification/consumer/Consumer.java) compiles and runs on Java 21. Add `--download` to its verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
 
+## Package migration
+
+This refactor breaks source and binary compatibility with the previous flat package. Update imports and recompile consumers, including code that only calls methods whose return types moved. The Maven coordinates and the entry point `io.github.toxicity188.playermodel.PlayerModel` stay the same.
+
+The following packages are relative to `io.github.toxicity188.playermodel`.
+
+| Package | Public types |
+| --- | --- |
+| model | CompiledParts, ModelData, PlayerLimb, Wing |
+| skin | SkinLayer, SkinType |
+| equipment | EquipmentData, EquipmentSlot |
+| pack | PackResource, ResourceKey |
+| vanilla | VanillaAssets |
+
+Compiler classes, Blockbench records and input readers marked `@ApiStatus.Internal` are implementation details. Pack paths, resource bytes, limb order and custom model data indices retain their previous layout. Unchanged inputs need no pack migration.
+
 ## Quick start
 
 ```java
-import io.github.toxicity188.playermodel.*;
+import io.github.toxicity188.playermodel.PlayerModel;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinType;
+import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import java.nio.file.Path;
 import java.util.Set;
 import javax.imageio.ImageIO;

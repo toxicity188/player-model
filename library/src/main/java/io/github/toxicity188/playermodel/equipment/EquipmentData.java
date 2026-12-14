@@ -1,5 +1,8 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.equipment;
 
+import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -7,6 +10,7 @@ import java.util.Objects;
 
 /**
  * A runtime selection. Omitted dye uses each layer's declared default.
+ *
  * @param slot equipment slot
  * @param asset logical equipment key
  * @param color optional 24-bit dye
@@ -22,8 +26,16 @@ public record EquipmentData(
     @Nullable ResourceKey material
 ) {
     /**
-     * Validates all components.
+     * Validates the selection without looking up compiled assets.
+     *
+     * @param slot independent display slot
+     * @param asset logical equipment identifier
+     * @param color unsigned RGB dye or null for layer defaults
+     * @param pattern trim pattern or null for no trim
+     * @param material palette or null for no trim
+     * @throws NullPointerException     if the slot or asset is null
      * @throws IllegalArgumentException for invalid dye or incomplete trim
+     * @since 1.0.0
      */
     public EquipmentData {
         Objects.requireNonNull(slot, "slot");
@@ -34,29 +46,37 @@ public record EquipmentData(
 
     /**
      * Starts a new selection.
+     *
      * @return a fresh selection builder
      * @since 1.0.0
      */
+    @Contract(value = "-> new", pure = true)
     public static @NotNull Builder builder() {
         return new Builder();
     }
 
-    /** Mutable, single-threaded selection builder. */
+    /**
+     * Mutable, single-threaded selection builder.
+     *
+     * @since 1.0.0
+     */
     public static final class Builder {
-        private EquipmentSlot slot;
-        private ResourceKey asset;
-        private Integer color;
-        private ResourceKey pattern;
-        private ResourceKey material;
+        private @Nullable EquipmentSlot slot;
+        private @Nullable ResourceKey asset;
+        private @Nullable Integer color;
+        private @Nullable ResourceKey pattern;
+        private @Nullable ResourceKey material;
 
         private Builder() {}
 
         /**
          * Selects a slot.
+         *
          * @param value equipment slot
          * @return this builder with the required slot
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder slot(@NotNull EquipmentSlot value) {
             slot = Objects.requireNonNull(value);
             return this;
@@ -64,10 +84,12 @@ public record EquipmentData(
 
         /**
          * Selects the asset by logical identity.
+         *
          * @param value namespaced asset
          * @return this builder with the required logical key
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder asset(@NotNull ResourceKey value) {
             asset = Objects.requireNonNull(value);
             return this;
@@ -75,10 +97,12 @@ public record EquipmentData(
 
         /**
          * Sets the dye for all dyeable layers.
+         *
          * @param value unsigned 24-bit RGB
          * @return this builder with an explicit RGB dye
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder color(int value) {
             color = value;
             return this;
@@ -86,11 +110,13 @@ public record EquipmentData(
 
         /**
          * Applies an authored trim mask.
+         *
          * @param pattern trim key
          * @param material palette key
          * @return this builder with a pattern and palette
          * @since 1.0.0
          */
+        @Contract(value = "_, _ -> this", mutates = "this")
         public @NotNull Builder trim(@NotNull ResourceKey pattern, @NotNull ResourceKey material) {
             this.pattern = Objects.requireNonNull(pattern);
             this.material = Objects.requireNonNull(material);
@@ -99,11 +125,21 @@ public record EquipmentData(
 
         /**
          * Validates the selected equipment.
+         *
          * @return an immutable selection
+         * @throws NullPointerException     if the slot or asset has not been set
+         * @throws IllegalArgumentException if the dye is outside 0 through 0xFFFFFF
          * @since 1.0.0
          */
+        @Contract("-> new")
         public @NotNull EquipmentData build() {
-            return new EquipmentData(slot, asset, color, pattern, material);
+            return new EquipmentData(
+                Objects.requireNonNull(slot, "slot"),
+                Objects.requireNonNull(asset, "asset"),
+                color,
+                pattern,
+                material
+            );
         }
     }
 }

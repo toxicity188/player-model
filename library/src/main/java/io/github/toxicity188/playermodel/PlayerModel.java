@@ -1,6 +1,22 @@
 package io.github.toxicity188.playermodel;
 
+import io.github.toxicity188.playermodel.blockbench.Blockbench;
+import io.github.toxicity188.playermodel.equipment.Equipment;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackResource;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinLayer;
+import io.github.toxicity188.playermodel.skin.SkinType;
+import io.github.toxicity188.playermodel.skin.Skins;
+import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.annotations.Unmodifiable;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -15,11 +31,12 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
- * Thread-safe compiled pack and runtime item data.
+ * Thread-safe compiled pack and runtime item data. Each {@link PlayerLimb} uses a separate display.
  * <pre>{@code
  * var model = PlayerModel.builder().namespace("example").targetVersion("26.4").build();
  * var head = model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD);
  * }</pre>
+ *
  * @since 1.0.0
  */
 public final class PlayerModel {
@@ -32,11 +49,10 @@ public final class PlayerModel {
         var pack = new Pack(builder.namespace, builder.version, builder.naming);
         var compiler = new Equipment.Compiler(pack);
         if (builder.vanilla != null) {
-            if (!builder.version.equals(builder.vanilla.version)) throw new IllegalArgumentException("Client version mismatch");
-            new Vanilla(compiler, builder.vanilla);
+            builder.vanilla.compile(compiler, builder.version);
         }
         for (var root : builder.directories) Blockbench.directory(compiler, root);
-        for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data, null, null);
+        for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data);
         equipment = new Equipment(compiler);
         skins = new Skins(pack, builder.binary);
         resources = pack.resources();
@@ -44,27 +60,33 @@ public final class PlayerModel {
 
     /**
      * Starts an offline skin-only configuration.
+     *
      * @return a new mutable compiler configuration
      * @since 1.0.0
      */
+    @Contract(value = "-> new", pure = true)
     public static @NotNull Builder builder() {
         return new Builder();
     }
 
     /**
      * Provides entries for the caller's resource pack.
+     *
      * @return immutable resources in path order, excluding pack.mcmeta
      * @since 1.0.0
      */
-    public @NotNull List<PackResource> resources() {
+    @Contract(pure = true)
+    public @NotNull @Unmodifiable List<PackResource> resources() {
         return resources;
     }
 
     /**
      * Encodes all skin layers.
+     *
      * @param image 64x64 or legacy 64x32 skin
      * @param type explicit arm layout
      * @return all twelve parts with every overlay enabled
+     * @throws IllegalArgumentException if the skin dimensions are unsupported
      * @since 1.0.0
      */
     public @NotNull CompiledParts skin(@NotNull BufferedImage image, @NotNull SkinType type) {
@@ -73,11 +95,13 @@ public final class PlayerModel {
 
     /**
      * Reads pixels synchronously without retaining the image.
+     *
      * @param image 64x64 or legacy 64x32 skin
      * @param type explicit arm layout
-     * @param layers enabled overlays
+     * @param layers enabled overlays, or an empty set to hide every overlay
      * @return immutable skin data
      * @throws IllegalArgumentException for unsupported dimensions
+     * @since 1.0.0
      */
     public @NotNull CompiledParts skin(@NotNull BufferedImage image, @NotNull SkinType type, @NotNull Set<SkinLayer> layers) {
         return skins.encode(image, type, layers);
@@ -85,34 +109,46 @@ public final class PlayerModel {
 
     /**
      * Resolves equipment without parsing assets.
+     *
      * @param data logical selection
      * @return only the parts for this equipment slot
-     * @throws IllegalArgumentException for an unknown combination or unsupported trim
+     * @throws IllegalArgumentException for an unknown combination, pattern or palette
+     * @since 1.0.0
      */
     public @NotNull CompiledParts equipment(@NotNull EquipmentData data) {
         return equipment.lookup(data);
     }
 
-    private record Source(ResourceKey asset, byte[] data) {}
+    private record Source(
+        ResourceKey asset,
+        byte[] data
+    ) {}
 
-    /** Single-threaded, reusable builder. Defaults to namespace playermodel and version 26.4. */
+    /**
+     * Single-threaded, reusable builder. Defaults to namespace playermodel and version 26.4.
+     *
+     * @since 1.0.0
+     */
     public static final class Builder {
         private final List<Path> directories = new ArrayList<>();
         private final List<Source> sources = new ArrayList<>();
         private String namespace = "playermodel";
         private String version = "26.4";
         private UnaryOperator<String> naming = UnaryOperator.identity();
-        private VanillaAssets vanilla;
+        private @Nullable VanillaAssets vanilla;
         private boolean binary;
 
         private Builder() {}
 
         /**
          * Selects the generated asset namespace.
+         *
          * @param value lowercase namespace
          * @return this builder with a validated output namespace
+         * @throws IllegalArgumentException if the namespace is invalid
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder namespace(@NotNull String value) {
             namespace = ResourceKey.of(value, "item").namespace();
             return this;
@@ -120,10 +156,13 @@ public final class PlayerModel {
 
         /**
          * Selects the client schema.
+         *
          * @param value exact game version
          * @return this builder targeting 1.21.4, 26.3 or 26.4
+         * @throws IllegalArgumentException if this version has no supported profile
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder targetVersion(@NotNull String value) {
             version = VanillaAssets.checkVersion(value);
             return this;
@@ -131,10 +170,12 @@ public final class PlayerModel {
 
         /**
          * Maps output paths before writing references.
-         * @param mapper pure mapping of logical paths
+         *
+         * @param mapper deterministic function retained for subsequent builds, called on logical paths
          * @return this builder with a deterministic, collision-free relative path mapper
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder naming(@NotNull UnaryOperator<String> mapper) {
             naming = Objects.requireNonNull(mapper);
             return this;
@@ -142,10 +183,12 @@ public final class PlayerModel {
 
         /**
          * Selects the alpha encoding.
+         *
          * @param value true for binary alpha, false for three levels
          * @return this builder using binary flags for alpha instead of the default three float levels
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder binaryOverlays(boolean value) {
             binary = value;
             return this;
@@ -153,10 +196,12 @@ public final class PlayerModel {
 
         /**
          * Replaces the vanilla asset source.
+         *
          * @param value source matching the target version
          * @return this builder with the selected offline vanilla source
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder vanillaAssets(@NotNull VanillaAssets value) {
             vanilla = Objects.requireNonNull(value);
             return this;
@@ -164,10 +209,12 @@ public final class PlayerModel {
 
         /**
          * Registers a directory to scan on each build.
+         *
          * @param root authorized pack root
          * @return this builder with another pack root containing assets/namespace/equipment
          * @since 1.0.0
          */
+        @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder equipmentDirectory(@NotNull Path root) {
             directories.add(Objects.requireNonNull(root));
             return this;
@@ -175,11 +222,14 @@ public final class PlayerModel {
 
         /**
          * Copies an embedded-texture model.
+         *
          * @param asset logical key
-         * @param bytes UTF-8 JSON
+         * @param bytes UTF-8 JSON, at most 8 MiB
          * @return this builder with a copied, self-contained bbmodel
+         * @throws IllegalArgumentException if the model exceeds 8 MiB
          * @since 1.0.0
          */
+        @Contract(value = "_, _ -> this", mutates = "this")
         public @NotNull Builder equipment(@NotNull ResourceKey asset, byte @NotNull [] bytes) {
             if (bytes.length > Inputs.LIMIT) throw new IllegalArgumentException("Oversized model " + asset);
             sources.add(new Source(Objects.requireNonNull(asset), bytes.clone()));
@@ -188,11 +238,14 @@ public final class PlayerModel {
 
         /**
          * Reads a model synchronously.
+         *
          * @param asset logical key
          * @param stream caller-owned UTF-8 JSON stream
          * @return this builder after reading the bbmodel without closing the caller's stream
+         * @throws UncheckedIOException if reading fails or the model exceeds 8 MiB
          * @since 1.0.0
          */
+        @Contract(value = "_, _ -> this", mutates = "this, param2")
         public @NotNull Builder equipment(@NotNull ResourceKey asset, @NotNull InputStream stream) {
             try {
                 return equipment(asset, Inputs.read(stream, Inputs.LIMIT));
@@ -203,9 +256,12 @@ public final class PlayerModel {
 
         /**
          * Compiles all registered inputs.
+         *
          * @return a new independent snapshot, reading directories and local jars now
          * @throws IllegalArgumentException on invalid, missing or conflicting assets
+         * @since 1.0.0
          */
+        @Contract("-> new")
         public @NotNull PlayerModel build() {
             return new PlayerModel(this);
         }

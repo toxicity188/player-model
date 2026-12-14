@@ -1,7 +1,16 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.vanilla;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.annotations.SerializedName;
+import io.github.toxicity188.playermodel.equipment.Equipment;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.Wing;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -10,10 +19,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
-import static io.github.toxicity188.playermodel.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.*;
 
 final class Vanilla {
     private static final String BODY = "humanoid";
@@ -39,16 +49,16 @@ final class Vanilla {
             templates.put(limb, Inputs.preset("armor/" + file + ".json").getAsJsonArray("elements"));
         }
         for (var kind : List.of(BODY, LEGS)) masks.put(kind, new TreeMap<>());
-        var definitions = new TreeMap<ResourceKey, JsonObject>();
+        var definitions = new TreeMap<ResourceKey, Layers>();
         files.forEach((path, data) -> {
             var parts = path.split("/", 3);
             var name = parts[2];
             try {
                 if (name.startsWith("equipment/")) {
                     var id = key(parts[1], name, "equipment/", ".json");
-                    definitions.put(id, Inputs.json(data).getAsJsonObject("layers"));
+                    definitions.put(id, Layers.parse(data));
                 } else if (name.startsWith("textures/" + palettes) && !name.equals("textures/" + basePath + ".png")) {
-                    compiler.palettes.put(key(parts[1], name, "textures/" + palettes, ".png"), palette(Inputs.image(data)));
+                    compiler.palette(key(parts[1], name, "textures/" + palettes, ".png"), palette(Inputs.image(data)));
                 } else {
                     for (var kind : masks.keySet()) {
                         var prefix = "textures/trims/entity/" + kind + "/";
@@ -64,19 +74,27 @@ final class Vanilla {
         if (definitions.isEmpty()) throw new IllegalArgumentException("No equipment definitions in " + source.version);
         definitions.forEach((asset, layers) -> {
             try {
-                if (layers.has(BODY)) {
-                    var body = layers(layers, BODY);
+                if (layers.body() != null) {
+                    var body = layers(layers.body(), BODY);
                     armor(asset, EquipmentSlot.HEAD, body, PlayerLimb.HEAD);
                     if (!asset.equals(ResourceKey.parse("turtle_scute"))) {
                         armor(asset, EquipmentSlot.CHEST, body, PlayerLimb.CHEST, PlayerLimb.WAIST, PlayerLimb.LEFT_ARM, PlayerLimb.RIGHT_ARM);
                         armor(asset, EquipmentSlot.FEET, body, PlayerLimb.LEFT_FORELEG, PlayerLimb.RIGHT_FORELEG);
                     }
                 }
-                if (layers.has(LEGS)) {
-                    armor(asset, EquipmentSlot.LEGS, layers(layers, LEGS),
-                        PlayerLimb.HIP, PlayerLimb.LEFT_LEG, PlayerLimb.RIGHT_LEG, PlayerLimb.LEFT_FORELEG, PlayerLimb.RIGHT_FORELEG);
+                if (layers.legs() != null) {
+                    armor(
+                        asset,
+                        EquipmentSlot.LEGS,
+                        layers(layers.legs(), LEGS),
+                        PlayerLimb.HIP,
+                        PlayerLimb.LEFT_LEG,
+                        PlayerLimb.RIGHT_LEG,
+                        PlayerLimb.LEFT_FORELEG,
+                        PlayerLimb.RIGHT_FORELEG
+                    );
                 }
-                if (layers.has("wings")) wings(asset, layers(layers, "wings"));
+                if (layers.wings() != null) wings(asset, layers(layers.wings(), "wings"));
             } catch (RuntimeException e) {
                 throw new IllegalArgumentException("Compiling " + asset + " from assets/" + asset.namespace()
                     + "/equipment/" + asset.path() + ".json: " + e.getMessage(), e);
@@ -124,21 +142,53 @@ final class Vanilla {
         return result;
     }
 
-    private record Layer(String texture, Integer dye) {}
+    private record Layers(
+        @SerializedName("humanoid") @Nullable List<SourceLayer> body,
+        @SerializedName("humanoid_leggings") @Nullable List<SourceLayer> legs,
+        @Nullable List<SourceLayer> wings
+    ) {
+        static Layers parse(byte[] data) {
+            var layers = Objects.requireNonNull(Inputs.json(data).getAsJsonObject("layers"), "Missing layers");
+            // Gson maps both absent fields and explicit nulls to null. Only absence selects defaults.
+            Inputs.rejectNulls(layers, BODY, LEGS, "wings");
+            for (var kind : List.of(BODY, LEGS, "wings")) {
+                if (!layers.has(kind)) continue;
+                for (var entry : layers.getAsJsonArray(kind)) {
+                    var layer = entry.getAsJsonObject();
+                    Inputs.rejectNulls(layer, "dyeable");
+                    if (layer.has("dyeable")) {
+                        Inputs.rejectNulls(layer.getAsJsonObject("dyeable"), "color_when_undyed");
+                    }
+                }
+            }
+            return Inputs.bind(layers, Layers.class);
+        }
+    }
 
-    private List<Layer> layers(JsonObject layers, String type) {
+    private record SourceLayer(
+        String texture,
+        @Nullable Dye dyeable
+    ) {}
+
+    private record Dye(@SerializedName("color_when_undyed") @Nullable Integer color) {}
+
+    private record Layer(
+        String texture,
+        @Nullable Integer dye
+    ) {}
+
+    private List<Layer> layers(List<SourceLayer> layers, String type) {
         var list = new ArrayList<Layer>();
-        for (var input : layers.getAsJsonArray(type)) {
-            var layer = input.getAsJsonObject();
-            var key = ResourceKey.parse(layer.get("texture").getAsString());
+        for (var layer : layers) {
+            var key = ResourceKey.parse(layer.texture());
             var path = "assets/" + key.namespace() + "/textures/entity/equipment/" + type + "/" + key.path() + ".png";
             var bytes = files.get(path);
             if (bytes == null) throw new IllegalArgumentException("Missing texture " + path);
             Inputs.image(bytes);
             Integer color = null;
-            if (layer.has("dyeable")) {
-                var dye = layer.getAsJsonObject("dyeable");
-                color = dye.has("color_when_undyed") ? dye.get("color_when_undyed").getAsInt() & 0xFFFFFF : 0xFFFFFF;
+            if (layer.dyeable() != null) {
+                var value = layer.dyeable().color();
+                color = value == null ? 0xFFFFFF : value & 0xFFFFFF;
             }
             list.add(new Layer(pack.texture(bytes), color));
         }

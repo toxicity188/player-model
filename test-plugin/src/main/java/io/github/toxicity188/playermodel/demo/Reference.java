@@ -20,7 +20,12 @@ final class Reference {
             new ModelProfileSkin(URI.create("http://127.0.0.1:25585/skin.png"), null, false, "")
         );
         var tracker = BetterModel.limb("steve").orElseThrow().create(BukkitAdapter.adapt(location), profile);
-        tracker.spawn(BukkitAdapter.adapt(player));
-        return tracker::close;
+        try {
+            tracker.spawn(BukkitAdapter.adapt(player));
+            return tracker::close;
+        } catch (RuntimeException | Error failure) {
+            tracker.close();
+            throw failure;
+        }
     }
 }

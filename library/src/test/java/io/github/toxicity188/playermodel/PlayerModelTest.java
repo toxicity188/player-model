@@ -1,18 +1,32 @@
 package io.github.toxicity188.playermodel;
 
 import com.google.gson.JsonElement;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.PackResource;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinLayer;
+import io.github.toxicity188.playermodel.skin.SkinType;
 import org.junit.jupiter.api.Test;
 
 import java.awt.image.BufferedImage;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
-class PlayerModelTest {
+public class PlayerModelTest {
     private static final PlayerModel MODEL = PlayerModel.builder().build();
 
     @Test
@@ -27,6 +41,7 @@ class PlayerModelTest {
         var classic = MODEL.skin(image, SkinType.CLASSIC);
         assertEquals(12, classic.parts().size());
         var head = classic.part(PlayerLimb.HEAD);
+        assertNotNull(head);
         assertEquals(768, head.colors().size());
         assertEquals(0x123456, head.colors().getFirst());
         assertEquals(0x987654, head.colors().get(1));
@@ -35,16 +50,23 @@ class PlayerModelTest {
         assertEquals(List.of(1f, 2f, 0f), head.floats().subList(0, 3));
         assertTrue(head.flags().isEmpty());
         var slim = MODEL.skin(image, SkinType.SLIM, Set.of(SkinLayer.LEFT_SLEEVE));
-        assertEquals(0f, slim.part(PlayerLimb.HEAD).floats().getFirst());
-        assertEquals(0xAAAAAA, slim.part(PlayerLimb.LEFT_ARM).colors().get(18));
-        assertEquals(192, slim.part(PlayerLimb.LEFT_ARM).colors().size());
-        assertEquals(224, classic.part(PlayerLimb.LEFT_ARM).colors().size());
+        var slimHead = slim.part(PlayerLimb.HEAD);
+        var slimArm = slim.part(PlayerLimb.LEFT_ARM);
+        assertNotNull(slimHead);
+        assertNotNull(slimArm);
+        assertEquals(0f, slimHead.floats().getFirst());
+        assertEquals(0xAAAAAA, slimArm.colors().get(18));
+        assertEquals(192, slimArm.colors().size());
+        assertEquals(224, requireNonNull(classic.part(PlayerLimb.LEFT_ARM)).colors().size());
         assertEquals(22.5, PlayerLimb.HEAD.y());
         assertEquals(-5, PlayerLimb.LEFT_FOREARM.x());
         assertEquals(5.625, PlayerLimb.RIGHT_FORELEG.y());
-        var binary = PlayerModel.builder().binaryOverlays(true).build().skin(image, SkinType.CLASSIC);
-        assertEquals(List.of(true, true, false), binary.part(PlayerLimb.HEAD).flags().subList(0, 3));
-        assertTrue(binary.part(PlayerLimb.HEAD).floats().isEmpty());
+        var binary = PlayerModel.builder().namespace("binary").binaryOverlays(true).build().skin(image, SkinType.CLASSIC);
+        var binaryHead = binary.part(PlayerLimb.HEAD);
+        assertNotNull(binaryHead);
+        assertEquals("binary", binaryHead.itemModel().namespace());
+        assertEquals(List.of(true, true, false), binaryHead.flags().subList(0, 3));
+        assertTrue(binaryHead.floats().isEmpty());
         assertThrows(UnsupportedOperationException.class, classic.parts()::clear);
     }
 
@@ -53,6 +75,7 @@ class PlayerModelTest {
         var legacy = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
         legacy.setRGB(47, 20, 0xFF112233);
         var arm = MODEL.skin(legacy, SkinType.CLASSIC).part(PlayerLimb.LEFT_ARM);
+        assertNotNull(arm);
         legacy.setRGB(47, 20, 0);
         assertEquals(0x112233, arm.colors().getFirst());
         assertThrows(IllegalArgumentException.class, () -> MODEL.skin(new BufferedImage(32, 32, 2), SkinType.CLASSIC));
@@ -82,7 +105,16 @@ class PlayerModelTest {
         assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().naming(name -> "same").build());
     }
 
-    static void closed(PlayerModel model) {
+    static String fingerprint(PlayerModel model) throws NoSuchAlgorithmException {
+        var digest = MessageDigest.getInstance("SHA-256");
+        for (var resource : model.resources()) {
+            digest.update(resource.path().getBytes(StandardCharsets.UTF_8));
+            digest.update(resource.bytes());
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    public static void closed(PlayerModel model) {
         var paths = model.resources().stream().map(PackResource::path).collect(Collectors.toCollection(HashSet::new));
         assertEquals(paths.size(), model.resources().size());
         for (var file : model.resources()) {

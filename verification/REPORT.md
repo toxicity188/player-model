@@ -2,6 +2,18 @@
 
 2026년 12월 14일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 패키지와 파서 리팩토링 검증
+
+공개 진입점 `PlayerModel`은 유지했다. 기존 단일 패키지에서 이동한 타입은 [패키지 이관표](../README.md#package-migration)에 따라 import를 고치고 다시 컴파일해야 한다. 기존 소비자 바이너리와 호환되지 않는다. 좌표와 버전은 바꾸지 않았다.
+
+BetterModel v3의 `api/src/main/java/kr/toxicity/model/api/data/raw`에서 `ModelData`, `ModelGroup`, `ModelOutliner`의 역할 분리를 참고했다. 아래 표의 커밋을 로컬에서 확인했다. `blockbench.data.BlockbenchData`가 4.x 인라인 그룹과 5.x UUID 참조를 해석한다. 숨긴 그룹도 참조 중복을 검사한다. 바닐라 장비 정의와 다운로드 메타데이터는 Gson으로 레코드에 바인딩한다. 출력 JSON과 CMD 구성 방식은 유지했다.
+
+- IntelliJ IDEA에서 Gradle 두 모듈을 동기화했다. MCP `get_file_problems(errorsOnly=false)`로 루트와 두 모듈의 Java, 테스트, Gradle Kotlin DSL을 전수 검사했다. 변경 전 28개 파일에서 경고 27건과 약한 경고 3건을 확인했다. 변경 후 같은 범위 39개 파일에서 경고 10건이 남았다. 양쪽 모두 오류는 0건이다.
+- 남은 경고는 Paper의 실험적 `CustomModelDataComponent` 사용 6건과 `compileOnly(libs.paper)`의 전이 의존성 4건이다. IDEA가 표시한 대상은 Guava, Log4j API, Plexus Utils, Commons Lang이다. 서버 제공 API 및 버전을 유지했고 경고를 억제하지 않았다. 라이브러리와 단위 테스트에는 경고가 없다.
+- 독립 소비자와 MCTest 빌드 스크립트는 루트 IDEA 프로젝트의 소스 범위 밖이다. 각각 Java 21 소비자 실행과 Loom 클라이언트 실행으로 검증했다. 검사는 파일별 MCP 결과를 합산했다.
+- 예제와 1.21.4, 26.3, 26.4 공식 클라이언트별로 정렬된 경로의 UTF-8 바이트와 파일 내용을 차례로 SHA-256에 넣었다. 리팩토링 전후 네 결과가 일치했다. `BlockbenchTest`와 `ClientTest`에서 기준값을 검사한다. 인라인·참조 그룹 동등성, 숨긴 참조, 잘못된 숫자와 명시적 null 입력도 검사했다.
+- 최종 빌드로 MCTest 19개 장면을 다시 실행했다. 팩 로드 1회, SHA-1은 아래 기존 기록과 일치했다. `verification/mctest/run/mctest/screenshots/`의 새 PNG 33장을 기존 `verification/evidence/`와 비교했다. 23장은 화면 상단 148행을 제외한 모든 픽셀이 일치했다. 나머지 10장은 날개, 광택, 네이티브 비교 장면이다. 육안으로 형상이나 장착 위치의 회귀를 발견하지 못했다. 기존 캡처는 그대로 보존했다.
+
 ## 구현 결과
 
 - **구현 및 검증 완료** — Java 21 라이브러리, Java 25 Paper 플러그인, 리소스팩 컴파일, 런타임 스킨·장비 조회, 네임스페이스, 염색, 트림, 별도 날개 모델, 정적 Blockbench 장비, 독립 소비자 실행.
@@ -66,7 +78,7 @@ node verification/mctest/control.mjs connect key=f1 capture
 git diff --check
 ```
 
-- 일반 빌드에서 자동 테스트 8개 통과, 로컬 JAR이 필요한 1개는 조건부 제외. 실제 JAR을 지정한 전체 빌드에서 9개 통과, 실패·제외 0개. Gradle 태스크 20개 실행. Javadoc 경고 0개. 테스트 플러그인에는 별도 JUnit 테스트가 없고 실제 클라이언트로 검사했다.
+- 오프라인 `test check --offline`에서 자동 테스트 10개 통과, 로컬 JAR이 필요한 1개는 조건부 제외. 실제 JAR을 지정한 전체 빌드에서 11개 통과, 실패·제외 0개. Gradle 태스크 20개 실행. Javadoc 경고 0개. 테스트 플러그인에는 별도 JUnit 테스트가 없고 실제 클라이언트로 검사했다.
 - Blockbench 4·5, 중첩 회전과 UV, 외부·내장 PNG, 중복·잘못된 UUID, 경로 이탈, 비정상 수치, 제한 초과, 입력·출력 복사, 정렬과 참조 폐쇄성, 팔레트와 마스크, 해시 불일치·HTTP 실패·캐시 교체를 확인했다.
 - 공식 [Mojang 버전 목록](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)에서 지정 버전으로 받은 JAR의 SHA-1을 대조했다. 1.21.4 `a7e5a6024bfd3cd614625aa05629adf760020304`에서 2,861개, 26.3 `e877b6a07acd633fb3bb475002175cec036e7b87`와 26.4 `4c2bf9e253762186ec9d85a4583ace96caa2a82e`에서 각각 2,875개 엔트리를 생성했다. 각 JAR의 version.json, equipment, items, 팔레트와 아틀라스를 확인했다. 26.4의 CuboidRotation, ElytraModel, WingsLayer, AvatarRenderer도 대조했다.
 - 독립 Java 21 소비자는 로컬 Maven 좌표로 해석했다. 스킨과 커스텀 모델 리소스 1,599개, 공식 다운로드 후 바닐라 포함 2,875개를 확인했다. POM 런타임 의존성은 Gson과 JOML이다. 클래스 파일 버전 65, 소스·Javadoc JAR, MIT 고지, 플러그인 descriptor와 재배치한 Gson을 검사했다. Paper가 제공하는 JOML과 BetterModel 클래스는 플러그인에 중복 포함하지 않았다.

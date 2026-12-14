@@ -1,6 +1,14 @@
-package io.github.toxicity188.playermodel;
+package io.github.toxicity188.playermodel.vanilla;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.toxicity188.playermodel.PlayerModel;
+import io.github.toxicity188.playermodel.PlayerModelTest;
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VanillaTest {
@@ -49,12 +58,13 @@ class VanillaTest {
         var model = builder.build();
         PlayerModelTest.closed(model);
         var request = EquipmentData.builder().asset(ResourceKey.parse("test:nested/suit")).slot(EquipmentSlot.HEAD);
-        assertEquals(0x112233, model.equipment(request.build()).part(PlayerLimb.HEAD).colors().getFirst());
+        assertEquals(0x112233, requireNonNull(model.equipment(request.build()).part(PlayerLimb.HEAD)).colors().getFirst());
         var legs = model.equipment(request.slot(EquipmentSlot.LEGS).build());
         assertNotNull(legs.part(PlayerLimb.LEFT_FORELEG));
         assertNull(legs.part(PlayerLimb.CHEST));
         var dyed = request.slot(EquipmentSlot.CHEST).color(0xABCDEF).trim(ResourceKey.parse("test:border"), ResourceKey.parse("test:pink"));
         var chest = model.equipment(dyed.build()).part(PlayerLimb.CHEST);
+        assertNotNull(chest);
         assertEquals(List.of(0xABCDEF, 1, 2, 3, 4, 5, 6, 7, 8), chest.colors());
         assertEquals(List.of("test:nested/suit", "test:border"), chest.strings());
         assertTrue(model.resources().stream().filter(file -> file.path().endsWith(".png"))
@@ -62,6 +72,29 @@ class VanillaTest {
         assertThrows(IllegalArgumentException.class, () -> model.equipment(dyed.slot(EquipmentSlot.LEGS).build()));
         var error = assertThrows(IllegalArgumentException.class, () -> builder.vanillaAssets(VanillaAssets.of("26.4", files)).build());
         assertTrue(error.getMessage().contains("base.png"));
+    }
+
+    @Test
+    void malformedLayersRetainSourceContext() {
+        var path = "assets/test/equipment/suit.json";
+        for (var layer : List.of(
+            "null",
+            "[]",
+            "[{\"texture\":\"test:base\",\"dyeable\":null}]",
+            "[{\"texture\":\"test:base\",\"dyeable\":{\"color_when_undyed\":null}}]"
+        )) {
+            var json = "{\"layers\":{\"humanoid\":" + layer + "}}";
+            var files = Map.of(
+                path,
+                json.getBytes(StandardCharsets.UTF_8),
+                "assets/test/textures/entity/equipment/humanoid/base.png",
+                Inputs.png(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB))
+            );
+            var builder = PlayerModel.builder().vanillaAssets(VanillaAssets.of("26.4", files));
+            var error = assertThrows(IllegalArgumentException.class, builder::build, layer);
+            assertTrue(error.getMessage().contains(path));
+            assertNotNull(error.getCause());
+        }
     }
 
     @Test

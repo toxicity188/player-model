@@ -1,8 +1,15 @@
 package io.github.toxicity188.playermodel;
 
+import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -10,13 +17,17 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class ClientTest {
     @Test
-    void officialClientJars() {
+    void officialClientJars() throws NoSuchAlgorithmException {
         var directory = System.getProperty("clientDir", "");
         assumeFalse(directory.isEmpty());
         for (var version : List.of("1.21.4", "26.3", "26.4")) {
             var source = VanillaAssets.fromJar(version, Path.of(directory, version + ".jar"));
             var model = PlayerModel.builder().targetVersion(version).vanillaAssets(source).build();
             PlayerModelTest.closed(model);
+            var expected = version.equals("1.21.4")
+                ? "f652dd7b7b34edaa58218aa38ec2bd531c61ac31a983aa102afb761a7736bb75"
+                : "db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4";
+            assertEquals(expected, PlayerModelTest.fingerprint(model));
             for (var slot : EquipmentSlot.values()) {
                 var armor = model.equipment(EquipmentData.builder().asset(ResourceKey.parse("leather")).slot(slot)
                     .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold")).build());
