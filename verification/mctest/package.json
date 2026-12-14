@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "mctest-mcp": "0.4.0"
+  }
+}

@@ -1,0 +1,114 @@
+package io.github.toxicity188.playermodel;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.awt.image.BufferedImage;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class VanillaTest {
+    @Test
+    void grayscaleSamplesKeepAllEightShades() {
+        var image = new BufferedImage(8, 1, BufferedImage.TYPE_BYTE_GRAY);
+        for (int i = 0; i < 8; i++) image.getRaster().setSample(i, 0, 0, 224 - 32 * i);
+        assertEquals(List.of(0xE0E0E0, 0xC0C0C0, 0xA0A0A0, 0x808080, 0x606060, 0x404040, 0x202020, 0),
+            Vanilla.palette(Inputs.image(Inputs.png(image))));
+    }
+
+    @Test
+    void layersDyeTrimAndSlotIsolation() {
+        var files = new HashMap<String, byte[]>();
+        var image = new BufferedImage(8, 1, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 8; x++) image.setRGB(x, 0, 0xFF000000 | x + 1);
+        var png = Inputs.png(image);
+        files.put("assets/test/equipment/nested/suit.json", """
+            {"layers":{"humanoid":[{"texture":"test:base","dyeable":{"color_when_undyed":1122867}},
+            {"texture":"test:overlay"}],"humanoid_leggings":[{"texture":"test:lower"}]}}
+            """.getBytes(StandardCharsets.UTF_8));
+        files.put("assets/test/textures/entity/equipment/humanoid/base.png", png);
+        files.put("assets/test/textures/entity/equipment/humanoid/overlay.png", png);
+        files.put("assets/test/textures/entity/equipment/humanoid_leggings/lower.png", png);
+        files.put("assets/test/textures/palettes/trim/pink.png", png);
+        image.setRGB(0, 0, 0x80E0E0E0);
+        for (int x = 1; x < 8; x++) image.setRGB(x, 0, 0);
+        files.put("assets/test/textures/trims/entity/humanoid/border.png", Inputs.png(image));
+        var builder = PlayerModel.builder().vanillaAssets(VanillaAssets.of("26.4", files));
+        files.remove("assets/test/textures/entity/equipment/humanoid/base.png");
+        var model = builder.build();
+        PlayerModelTest.closed(model);
+        var request = EquipmentData.builder().asset(ResourceKey.parse("test:nested/suit")).slot(EquipmentSlot.HEAD);
+        assertEquals(0x112233, model.equipment(request.build()).part(PlayerLimb.HEAD).colors().getFirst());
+        var legs = model.equipment(request.slot(EquipmentSlot.LEGS).build());
+        assertNotNull(legs.part(PlayerLimb.LEFT_FORELEG));
+        assertNull(legs.part(PlayerLimb.CHEST));
+        var dyed = request.slot(EquipmentSlot.CHEST).color(0xABCDEF).trim(ResourceKey.parse("test:border"), ResourceKey.parse("test:pink"));
+        var chest = model.equipment(dyed.build()).part(PlayerLimb.CHEST);
+        assertEquals(List.of(0xABCDEF, 1, 2, 3, 4, 5, 6, 7, 8), chest.colors());
+        assertEquals(List.of("test:nested/suit", "test:border"), chest.strings());
+        assertTrue(model.resources().stream().filter(file -> file.path().endsWith(".png"))
+            .anyMatch(file -> Inputs.image(file.bytes()).getRGB(0, 0) == 0x80FFFFFF));
+        assertThrows(IllegalArgumentException.class, () -> model.equipment(dyed.slot(EquipmentSlot.LEGS).build()));
+        var error = assertThrows(IllegalArgumentException.class, () -> builder.vanillaAssets(VanillaAssets.of("26.4", files)).build());
+        assertTrue(error.getMessage().contains("base.png"));
+    }
+
+    @Test
+    void verifiedAtomicDownload(@TempDir Path cache) throws Exception {
+        var host = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var base = URI.create("http://127.0.0.1:" + host.getAddress().getPort());
+        var count = new AtomicInteger();
+        var jar = "local client".getBytes(StandardCharsets.UTF_8);
+        var metadata = Pack.object("downloads", Pack.object("client", Pack.object(
+            "url", base + "/client", "sha1", Pack.digest("SHA-1", jar), "size", jar.length
+        ))).toString().getBytes(StandardCharsets.UTF_8);
+        var manifest = Pack.object("versions", List.of(Pack.object(
+            "id", "26.4", "url", base + "/metadata", "sha1", Pack.digest("SHA-1", metadata)
+        ))).toString().getBytes(StandardCharsets.UTF_8);
+        var responses = new HashMap<>(Map.of("/manifest", manifest, "/metadata", metadata, "/client", jar));
+        host.createContext("/", exchange -> {
+            try (exchange) {
+                var path = exchange.getRequestURI().getPath();
+                if (path.equals("/client")) count.incrementAndGet();
+                var bytes = responses.get(path);
+                if (bytes == null) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        host.start();
+        try {
+            var endpoint = base.resolve("/manifest");
+            var path = cache.resolve("26.4.jar");
+            VanillaAssets.download("26.4", cache, endpoint);
+            VanillaAssets.download("26.4", cache, endpoint);
+            assertEquals(1, count.get());
+            Files.write(path, new byte[jar.length]);
+            VanillaAssets.download("26.4", cache, endpoint);
+            assertArrayEquals(jar, Files.readAllBytes(path));
+            assertEquals(2, count.get());
+            Files.writeString(path, "bad");
+            responses.put("/client", new byte[jar.length]);
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, endpoint));
+            assertEquals("bad", Files.readString(path));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, base.resolve("/missing")));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("1.21.4", cache, endpoint));
+        } finally {
+            host.stop(0);
+        }
+    }
+}

@@ -1,0 +1,135 @@
+# PlayerModel
+
+Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
+
+![PlayerModel and BetterModel with the same skin](verification/evidence/reference-front.png)
+
+The left figure uses manual displays. The right figure uses BetterModel's own `steve` renderer with the same image. See the [Korean verification report](verification/REPORT.md) for the tested versions, source revisions, evidence and remaining gaps.
+
+## Build and consume
+
+Use JDK 25 to run the included Gradle 9.9.4 wrapper. Install JDK 21 for the library and its tests. The two root subprojects are `library` and `test-plugin`.
+
+```sh
+bash gradlew clean test check build :library:javadoc :test-plugin:build
+bash gradlew :library:publishLibraryPublicationToVerificationRepository
+node verification/consumer/verify.mjs
+```
+
+On Windows use `./gradlew.bat` instead of `bash gradlew`. The local Maven repository is `library/build/repository`. For a separate Gradle project use the following Kotlin DSL, replacing the path with your own. No external release is implied.
+
+```kotlin
+repositories {
+    maven { url = uri("/path/to/player-model/library/build/repository") }
+    mavenCentral()
+}
+dependencies {
+    implementation("io.github.toxicity188:playermodel:1.0.0")
+}
+```
+
+Runtime dependencies are Gson 2.15.0 and JOML 1.10.9. The [consumer fixture](verification/consumer/Consumer.java) compiles and runs on Java 21. Add `--download` to its verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
+
+## Quick start
+
+```java
+import io.github.toxicity188.playermodel.*;
+import java.nio.file.Path;
+import java.util.Set;
+import javax.imageio.ImageIO;
+
+// During reload
+var assets = VanillaAssets.fromJar("26.4", Path.of("26.4.jar"));
+var model = PlayerModel.builder()
+    .namespace("bettermodel")
+    .targetVersion("26.4")
+    .vanillaAssets(assets)
+    .equipmentDirectory(Path.of("examples"))
+    .build();
+for (var resource : model.resources()) {
+    pack.add(resource.path(), resource.bytes()); // Consumer-owned pack
+}
+
+// On a skin change
+var image = ImageIO.read(Path.of("skin.png").toFile());
+var skin = model.skin(image, SkinType.SLIM);
+var head = skin.part(PlayerLimb.HEAD);
+var noLayers = model.skin(image, SkinType.CLASSIC, Set.of());
+
+// On an equipment change
+var chest = model.equipment(EquipmentData.builder()
+    .slot(EquipmentSlot.CHEST)
+    .asset(ResourceKey.of("example", "knight"))
+    .color(0xAA3311)
+    .build());
+var boots = model.equipment(EquipmentData.builder()
+    .asset(ResourceKey.parse("minecraft:leather"))
+    .slot(EquipmentSlot.FEET)
+    .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"))
+    .build());
+```
+
+Omit vanilla assets and directories for skin-only use. Register in-memory models with `equipment(key, bytes)` or `equipment(key, stream)`. Bytes are copied immediately and the caller closes the stream. Use `VanillaAssets.download(version, cache)` explicitly to resolve exact metadata, validate the SHA-1 and size, and install a verified jar atomically. This checks remote metadata even for cache hits. Use `fromJar` for offline builds. An optional download failure can be logged by the caller before proceeding without that source. Invalid explicit inputs fail compilation. Inspect the exception and its cause.
+
+Build off the tick thread. Builders are mutable. Each build snapshots its inputs. Publish the completed model atomically with its matching pack. Callers own player state, scheduling and delivery. No runtime selection parses a model, decodes textures or accesses the network.
+
+## Pack and item contract
+
+| Target client | Resource format | Rotation |
+| --- | --- | --- |
+| 1.21.4 | 46 | Single axis 0, ±22.5, ±45. Other rotations use separate FIXED model groups. |
+| 26.3 | 97.1 | XYZ cuboid fields, applied X then Y then Z |
+| 26.4 (default) | 104.0 | Same cuboid representation as 26.3 |
+
+Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. Files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. These paths also work with the separate items atlas. The optional `naming` function must map each path deterministically to a legal, unique path. The compiler rejects collisions and shares identical static bytes. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
+
+Use a separate FIXED item display for each occupied skin or equipment part. Bind `ModelData.itemModel()` and replace **all four** CMD lists, including empty ones. Colors are unsigned 24-bit RGB. Apply native glint to the desired equipment display only. `part(limb)` returns null for missing geometry. Clear previously occupied displays when applying `CompiledParts.EMPTY`. Unknown slot and asset pairs throw. See [the Paper adapter](test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java).
+
+### Migration from DynamicUV and BetterModel
+
+* Replace manual UVModel construction, index shifting and UVModel.write with `skin(image, type[, enabledLayers])`. Provide a 64×64 image or a legacy 64×32 image. Legacy conversion mirrors each four-pixel column group to the opposite limb. Classic arms use four pixels, slim arms three. Head inflation is 0.5 model pixels per side, other overlays 0.25.
+* Skin colors start at zero, first the opaque base then the overlay. Each face iterates U outside V in north, south, east, west, up, down order, omitting internal faces. Overlay floats start at zero and encode round(alpha / 255 × 2). The default uses transparent, half-alpha and opaque pixels. `binaryOverlays(true)` uses a flag per pixel instead, true for any nonzero alpha. Disabled regions retain indices.
+* BetterModel previously prefixed nine armor colors to selected limbs. Do not add an offset now. Bind the separate results at the same joint. Recompile when changing the binary alpha mode or adding assets. Replacing a player's pixels, switching overlays, selecting compiled equipment or changing its dye/trim uses the same pack.
+
+### Migration from ArmorModel
+
+* Replace resource enum lookup with an asset and slot. The ten templates are retained verbatim as geometry inputs. The helmet maps to HEAD. Chest uses chest, waist and upper arms. Leggings use hip, upper legs and the #1 sections of both forelegs. Feet use the #0 sections of both forelegs. BetterModel previously selected the entire mixed foreleg template from boots. Splitting the two materials allows independent leggings and boots. No separate vanilla forearm is generated.
+* Equipment strings contain the full asset key and optional pattern key. Colors hold dye at 0 and the eight palette entries at 1–8 in source order. Unused entries default to white. Extra independent layer defaults start at 9. A selected dye replaces all dyeable layers. Non-dyeable overlays ignore the color. Same-material trims use the darker palette if available. Unsupported custom trims throw.
+* Supply existing texture pairs with `VanillaAssets.of(version, files)` using a map of relative paths to byte arrays. For an old `knight` pair use `assets/example/equipment/knight.json` with the definition below, and put PNGs at `assets/example/textures/entity/equipment/{humanoid,humanoid_leggings}/knight.png`. Then select `example:knight`. Use `textures/trims/entity/{humanoid,humanoid_leggings}/<pattern>.png` and `textures/palettes/trim/<material>.png` for masks and 8×1 palettes. For 1.21.4 use `textures/trims/color_palettes`. With no base palette, the legacy eight grayscale bands are used. All paths include the relevant `assets/<namespace>/` prefix.
+
+```json
+{"layers":{
+  "humanoid":[{"texture":"example:knight","dyeable":{"color_when_undyed":16777215}}],
+  "humanoid_leggings":[{"texture":"example:knight"}]
+}}
+```
+
+### Authoring and coordinates
+
+Open [template.bbmodel](examples/template.bbmodel) or the [knight example](examples/assets/example/equipment/knight.bbmodel). Rebuild both with Node 24 using `node verification/template.mjs`. Keep the reference group excluded from export. Save authored files below `assets/<namespace>/equipment/<path>.bbmodel`. The filename path defines the logical asset, including nested directories. Duplicate asset and slot pairs fail. Slots may target any limb, and one limb can receive multiple slots.
+
+```text
+helmet / head / dyed / gem
+chestplate / chest / dyed
+chestplate / left_arm
+leggings / hip
+boots / left_foreleg
+```
+
+Root names are exactly helmet, chestplate, leggings and boots. Use lowercase limb enum names. A nested `dyed` group marks its whole subtree, defaulting to white. Use static Blockbench 4.x inline groups or 5.x UUID groups. Set explicit face UVs and texture indices. Use embedded PNGs or relative PNGs next to or below the model file. Rotations use degrees, face rotations use quarter turns. Visibility and export default to true. Animations are ignored. Meshes, IK elements, procedural geometry, texture URLs, parent paths, link escapes and unsupported elements are rejected. Authors split joint-spanning cubes. JSON and individual images are limited to 8 MiB, nesting to 128, images to 2048×2048, masks to 512×512 and textures to 128 per file. Keep local item bounds inside [-16,32]. Explicit inputs should come from trusted pack authors.
+
+Use the supplied Blockbench world coordinates, with feet at y=0. Group origins control rotation, and the canonical limb pivot is subtracted after parent transforms. FIXED at yaw 0 faces world +Z. In world blocks use (-x,y,-z)/16, unit scale and no extra rotation. Positions are taken from the pinned BetterModel steve fixture. Use the same pivots for slim and classic.
+
+| Joint | Blockbench X | Y | Z |
+| --- | --- | --- | --- |
+| Head, chest, waist, hip | 0 | 22.5, 18.75, 15, 11.25 | 0 |
+| Left, right arm | -5, 5 | 22 | 0 |
+| Left, right forearm | -5, 5 | 16.5 | 0 |
+| Left, right leg | -1.875, 1.875 | 11.25 | 0 |
+| Left, right foreleg | -1.875, 1.875 | 5.625 | 0 |
+
+Select `minecraft:elytra` in CHEST. Read `wings()` separately. In display space use (±4.6875,22.5,-1.875)/16 for left (+) and right (-), uniform scale 0.9375 and rotation Rz(±15°) Rx(15°). Use ±65° roll for the spread demonstration. Apply parent transforms in the consumer. Native head and skull transforms are demonstrated in the plugin.
+
+## Reproduce the gallery
+
+Follow [the MCTest guide](verification/mctest/README.md). The run task uses Paper 26.3 build 277 with [BetterModel 3.8.0](https://github.com/toxicity188/BetterModel/releases/tag/3.8.0) and [ViaVersion 5.13.0](https://github.com/ViaVersion/ViaVersion/releases/tag/5.13.0) for the 26.4 client. See [NOTICE](NOTICE) for attributions. Do not redistribute downloaded clients or extracted vanilla assets.

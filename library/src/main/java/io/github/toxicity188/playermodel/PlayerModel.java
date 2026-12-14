@@ -1,0 +1,213 @@
+package io.github.toxicity188.playermodel;
+
+import org.jetbrains.annotations.NotNull;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+
+/**
+ * Thread-safe compiled pack and runtime item data.
+ * <pre>{@code
+ * var model = PlayerModel.builder().namespace("example").targetVersion("26.4").build();
+ * var head = model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD);
+ * }</pre>
+ * @since 1.0.0
+ */
+public final class PlayerModel {
+    private static final Set<SkinLayer> ALL = Set.copyOf(EnumSet.allOf(SkinLayer.class));
+    private final Skins skins;
+    private final Equipment equipment;
+    private final List<PackResource> resources;
+
+    private PlayerModel(Builder builder) {
+        var pack = new Pack(builder.namespace, builder.version, builder.naming);
+        var compiler = new Equipment.Compiler(pack);
+        if (builder.vanilla != null) {
+            if (!builder.version.equals(builder.vanilla.version)) throw new IllegalArgumentException("Client version mismatch");
+            new Vanilla(compiler, builder.vanilla);
+        }
+        for (var root : builder.directories) Blockbench.directory(compiler, root);
+        for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data, null, null);
+        equipment = new Equipment(compiler);
+        skins = new Skins(pack, builder.binary);
+        resources = pack.resources();
+    }
+
+    /**
+     * Starts an offline skin-only configuration.
+     * @return a new mutable compiler configuration
+     * @since 1.0.0
+     */
+    public static @NotNull Builder builder() {
+        return new Builder();
+    }
+
+    /**
+     * Provides entries for the caller's resource pack.
+     * @return immutable resources in path order, excluding pack.mcmeta
+     * @since 1.0.0
+     */
+    public @NotNull List<PackResource> resources() {
+        return resources;
+    }
+
+    /**
+     * Encodes all skin layers.
+     * @param image 64x64 or legacy 64x32 skin
+     * @param type explicit arm layout
+     * @return all twelve parts with every overlay enabled
+     * @since 1.0.0
+     */
+    public @NotNull CompiledParts skin(@NotNull BufferedImage image, @NotNull SkinType type) {
+        return skin(image, type, ALL);
+    }
+
+    /**
+     * Reads pixels synchronously without retaining the image.
+     * @param image 64x64 or legacy 64x32 skin
+     * @param type explicit arm layout
+     * @param layers enabled overlays
+     * @return immutable skin data
+     * @throws IllegalArgumentException for unsupported dimensions
+     */
+    public @NotNull CompiledParts skin(@NotNull BufferedImage image, @NotNull SkinType type, @NotNull Set<SkinLayer> layers) {
+        return skins.encode(image, type, layers);
+    }
+
+    /**
+     * Resolves equipment without parsing assets.
+     * @param data logical selection
+     * @return only the parts for this equipment slot
+     * @throws IllegalArgumentException for an unknown combination or unsupported trim
+     */
+    public @NotNull CompiledParts equipment(@NotNull EquipmentData data) {
+        return equipment.lookup(data);
+    }
+
+    private record Source(ResourceKey asset, byte[] data) {}
+
+    /** Single-threaded, reusable builder. Defaults to namespace playermodel and version 26.4. */
+    public static final class Builder {
+        private final List<Path> directories = new ArrayList<>();
+        private final List<Source> sources = new ArrayList<>();
+        private String namespace = "playermodel";
+        private String version = "26.4";
+        private UnaryOperator<String> naming = UnaryOperator.identity();
+        private VanillaAssets vanilla;
+        private boolean binary;
+
+        private Builder() {}
+
+        /**
+         * Selects the generated asset namespace.
+         * @param value lowercase namespace
+         * @return this builder with a validated output namespace
+         * @since 1.0.0
+         */
+        public @NotNull Builder namespace(@NotNull String value) {
+            namespace = ResourceKey.of(value, "item").namespace();
+            return this;
+        }
+
+        /**
+         * Selects the client schema.
+         * @param value exact game version
+         * @return this builder targeting 1.21.4, 26.3 or 26.4
+         * @since 1.0.0
+         */
+        public @NotNull Builder targetVersion(@NotNull String value) {
+            version = VanillaAssets.checkVersion(value);
+            return this;
+        }
+
+        /**
+         * Maps output paths before writing references.
+         * @param mapper pure mapping of logical paths
+         * @return this builder with a deterministic, collision-free relative path mapper
+         * @since 1.0.0
+         */
+        public @NotNull Builder naming(@NotNull UnaryOperator<String> mapper) {
+            naming = Objects.requireNonNull(mapper);
+            return this;
+        }
+
+        /**
+         * Selects the alpha encoding.
+         * @param value true for binary alpha, false for three levels
+         * @return this builder using binary flags for alpha instead of the default three float levels
+         * @since 1.0.0
+         */
+        public @NotNull Builder binaryOverlays(boolean value) {
+            binary = value;
+            return this;
+        }
+
+        /**
+         * Replaces the vanilla asset source.
+         * @param value source matching the target version
+         * @return this builder with the selected offline vanilla source
+         * @since 1.0.0
+         */
+        public @NotNull Builder vanillaAssets(@NotNull VanillaAssets value) {
+            vanilla = Objects.requireNonNull(value);
+            return this;
+        }
+
+        /**
+         * Registers a directory to scan on each build.
+         * @param root authorized pack root
+         * @return this builder with another pack root containing assets/namespace/equipment
+         * @since 1.0.0
+         */
+        public @NotNull Builder equipmentDirectory(@NotNull Path root) {
+            directories.add(Objects.requireNonNull(root));
+            return this;
+        }
+
+        /**
+         * Copies an embedded-texture model.
+         * @param asset logical key
+         * @param bytes UTF-8 JSON
+         * @return this builder with a copied, self-contained bbmodel
+         * @since 1.0.0
+         */
+        public @NotNull Builder equipment(@NotNull ResourceKey asset, byte @NotNull [] bytes) {
+            if (bytes.length > Inputs.LIMIT) throw new IllegalArgumentException("Oversized model " + asset);
+            sources.add(new Source(Objects.requireNonNull(asset), bytes.clone()));
+            return this;
+        }
+
+        /**
+         * Reads a model synchronously.
+         * @param asset logical key
+         * @param stream caller-owned UTF-8 JSON stream
+         * @return this builder after reading the bbmodel without closing the caller's stream
+         * @since 1.0.0
+         */
+        public @NotNull Builder equipment(@NotNull ResourceKey asset, @NotNull InputStream stream) {
+            try {
+                return equipment(asset, Inputs.read(stream, Inputs.LIMIT));
+            } catch (IOException e) {
+                throw new UncheckedIOException("Reading " + asset, e);
+            }
+        }
+
+        /**
+         * Compiles all registered inputs.
+         * @return a new independent snapshot, reading directories and local jars now
+         * @throws IllegalArgumentException on invalid, missing or conflicting assets
+         */
+        public @NotNull PlayerModel build() {
+            return new PlayerModel(this);
+        }
+    }
+}

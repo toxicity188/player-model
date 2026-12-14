@@ -1,0 +1,6 @@
+PlayerModel includes adaptations from these MIT-licensed projects.
+BetterModel (c) 2024–2026 toxicity188, player rig and UV mappings.
+DynamicUV (c) 2025 toxicity188, pixel mapping and alpha encoding.
+ArmorModel (c) 2025-2026 toxicity188, armor templates and palette algorithm.
+Viewel (c) 2026 toxicity188, MCTest launch and scenario conventions.
+The MIT permission and warranty terms in LICENSE apply to all of the above.

@@ -1,0 +1,13 @@
+version:5136
+guiScale:2
+renderDistance:16
+maxFps:60
+pauseOnLostFocus:false
+onboardAccessibility:false
+tutorialStep:none
+skipMultiplayerWarning:true
+soundCategory_master:0.0
+fov:0.0
+bobView:false
+narrator:0
+showAutosaveIndicator:false
