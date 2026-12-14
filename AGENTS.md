@@ -154,6 +154,13 @@ Unit tests are required despite static visual focus: old preset parity fixtures;
 
 Run wrapper `clean test check build`, `:library:javadoc`, `:test-plugin:build`, local publication/consumer resolution if configured, and `:test-plugin:runServer` for visual verification. CI must run ordinary build/tests/Javadoc without interactive client, secrets or downloaded proprietary assets. Configure publication metadata and license but never actually publish externally. README: setup, quick start, pack integration, authoring template, source layout, coordinate/slot conventions, supported formats/versions, migration examples from DynamicUV and ArmorModel, limitations and test commands. Document any breaking differences in generated paths, data indices, texture or rendering behavior; new library need not be binary-compatible with old libraries.
 
+### Publication and license maintenance
+
+- Keep a single Vanniktech Java publication in `library` at `io.github.toxicity188:playermodel`. Read the version from `project_version`. Preserve the Java 21 API, runtime and documentation variants. Never publish the test plugin, fixtures, client assets or verification output.
+- Run `./gradlew clean checkLicenses test check build :library:javadoc :library:publishAllPublicationsToVerificationRepository` and `node verification/consumer/verify.mjs`. Keep both the POM-only and Gradle metadata consumer checks, including relocation. Ordinary builds must work without signing keys or registry credentials.
+- Keep [LICENSE_HEADER](LICENSE_HEADER) on project-owned Java sources in both modules and verification tools. Extend the source patterns when adding new source roots. Use `./gradlew applyLicenses`, review attribution, and run `./gradlew checkLicenses`. Preserve upstream licenses, headers and NOTICE. Include LICENSE and NOTICE in all published JARs.
+- Follow [the release guide](docs/publishing.md). Only a published stable GitHub Release with a tag matching `project_version` can trigger remote CI publication. Keep Central signing and GitHub Packages permissions isolated by job. Never publish, tag, push or create a release without explicit user authorization.
+
 ## 11. Execution order and definition of done
 
 1. Inspect upstream at pinned revisions, map exact call paths, compare presets, establish baseline fixtures and target versions. Record findings and decisions; then implement, not just plan.

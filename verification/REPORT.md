@@ -2,6 +2,22 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 라이브러리 배포 검증
+
+2026년 12월 15일에 `io.github.toxicity188:playermodel:1.0.0`을 로컬 저장소에 게시했다. [개발자 안내](../docs/publishing.md)의 빌드 명령을 에셋 없이 실행하고 `-PclientDir=.gradle/research --offline --rerun-tasks`로 다시 실행했다. 이전 기록의 `:library:publishLibraryPublicationToVerificationRepository`는 이제 `:library:publishAllPublicationsToVerificationRepository`로 실행한다.
+
+- 클라이언트 JAR 3개를 사용한 테스트 34개가 통과했다. 누락 검사가 실패하는지 먼저 확인한 뒤 Java 파일 53개에 헤더를 적용했다. 기존 본문과 BetterModel 고지는 그대로다.
+- 배포 대상은 `library`의 `maven` publication 하나다. POM과 Gradle 메타데이터에서 Gson 2.15.0은 컴파일 및 런타임, JOML 1.10.9는 런타임에만 포함됐다. JetBrains Annotations는 배포 의존성에서 제외됐다.
+- `node verification/consumer/verify.mjs`로 POM과 Gradle 메타데이터를 각각 강제했다. Java 21 일반 실행과 Shadow 재배치 실행 모두 1,608개 리소스를 생성했다. 세 JAR에서 LICENSE와 NOTICE를 확인했다. 플러그인, 게임 에셋, 검증 모델, 외부 라이브러리 클래스는 없었다.
+- 일회용 키로 `-PreleaseTarget=central :library:signMavenPublication`을 실행했다. GnuPG로 JAR 3개, POM과 모듈 메타데이터의 서명 5개를 검증하고 키를 폐기했다.
+- 태그 검사에서 `1.0.0`만 통과했다. `v1.0.0`, `1.0.1`, `1.0.0-SNAPSHOT`은 실패했다. 두 원격 배포 태스크는 `--dry-run`으로 실행 순서만 확인했다. GitHub Actions 실행, 실제 인증과 원격 업로드는 검증하지 않았다.
+
+참고한 로컬 체크아웃과 파일은 다음과 같다.
+
+- [viewel 374fd69182114d60b6cb02e863770eecba125c12](https://github.com/toxicity188/viewel/tree/374fd69182114d60b6cb02e863770eecba125c12) — `build.gradle.kts`, `LICENSE_HEADER`, `buildSrc/src/main/kotlin/viewel.publication.gradle.kts`, `.github/workflows/{ci,release}.yml`, `verification/consumer/settings.gradle.kts`
+- [DynamicUV f79e56d52a0b48875f55708d4d37a1921b8938ce](https://github.com/toxicity188/DynamicUV/tree/f79e56d52a0b48875f55708d4d37a1921b8938ce) — `library/build.gradle.kts`, `.github/workflows/release.yml`
+- [ArmorModel cce06ff398a7d9e05f0f122d082050f148009d6e](https://github.com/toxicity188/ArmorModel/tree/cce06ff398a7d9e05f0f122d082050f148009d6e) — `library/build.gradle.kts`, `LICENSE_HEADER`. 해당 리비전에는 GitHub Actions 워크플로가 없었다.
+
 ## BetterModel 직접 연동
 
 기존 수동 갤러리와 `Reference` 비교 장면을 유지했다. [명령어와 외부 에셋](../README.md#bettermodel-직접-테스트)은 별도 `/pmtest` 경로에서 동작한다. BetterModel 본체와 PlayerModel 라이브러리는 변경하지 않았다.

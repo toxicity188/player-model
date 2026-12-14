@@ -7,6 +7,8 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 
 ## Recent issues
 - [OPEN] #0041 User reports /bm play pm_player twist invisible after /pmtest pack. Investigate BetterModel player tracker vs preview source binding. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerTag.java] (open)
+- [DONE] #0043 Vanniktech plainJavadocJar bypasses tasks.withType<Jar>(). META-INF/LICENSE and NOTICE are missing from the local Javadoc JAR. [library/build.gradle.kts] (fixed)
+- [DONE] #0042 Vanniktech JavaLibrary(JavadocJar.Javadoc()) publishes the Javadoc JAR but the generated .module lacks javadocElements, losing the previous Gradle documentation variant. [library/build.gradle.kts] (fixed)
 - [DONE] #0040 BetterModel 3.8.0 BetterModelEventBusImpl.BusManager.invoke removes throwing listeners. Duplicate ModelAssetsEvent IDs must not escape handler or break later reloads. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PackBridge.java] (fixed)
 - [DONE] #0039 IDE marks both ArmorTrim key() calls for removal in Paper. Use registry lookup. Clean new nullability warnings. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerState.java:58] (fixed)
 - [DONE] #0038 MCTest pm-initial and pm-first show black half-buried dummy in gallery. Spectator camera feet below floor at y=99.38. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/Preview.java] (fixed)
@@ -15,13 +17,10 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0035 Investigate version-gated rotations, vanilla asset extraction and FIXED-only display transforms in Pack. (fixed)
 - [DONE] #0034 Writing textures grouped by equipment batch changed 97 obfuscated PNG assignments in the merged pack. Preserve first registration order to keep the atlas stable. [library/src/main/java/io/github/toxicity188/playermodel/equipment/Equipment.java] (fixed)
 - [DONE] #0033 Measure repeated model geometry serialization and validate parent inheritance for static equipment, trims and skin pixel models. (fixed)
-- [DONE] #0032 Javadoc reported no comment for internal Pack.Naming and defaults(boolean). [library/src/main/java/io/github/toxicity188/playermodel/pack/Pack.java:49] (fixed)
-- [DONE] #0031 Investigate BetterModel v3 sequential path allocation, shared naming, digest deduplication and client rendering. (fixed)
-- ...and 30 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 32 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
-- Keep PlayerModel at the root. Move public values into model, pack, equipment, skin and vanilla. Mark cross-package compiler types internal and hide them from Javadoc. Bind inputs only and retain pack emission.
+- ...2 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Use the 12 BetterModel v3 BoneTags and case-insensitive leading underscore tokens in Blockbench. Keep exact legacy limb names and standalone dyed. A distinct limb in the same prefix fails, a nested tag switches attachment without resetting transforms. Combine by slot and limb.
 - Replace built-in preset lookups with package-private Java skin UV layouts and armor geometry. Keep DynamicUV face order, ArmorModel inner/outer order, asymmetric pivots and UVs, and original integer versus decimal JSON numbers. Build fresh output per compilation.
 - Compile armor from limb and wing Geometry, ordered Texture layers and optional TrimTexture masks. Index overrides by asset, slot and face texture number. Keep CMD strings 0 and 1 and add string 2 only for registered variants. Reserve BBModel texture names trim.<index>.<pattern>.png in the asset...
@@ -36,10 +35,9 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - The 26.3/26.4 gallery explicitly requests FREE to keep its native XYZ comparison. Client version no longer selects an emission mode.
 - CubeRotationGroups from BetterModel v3 97db4856 applies to LEGACY on any client. Preserve double precision, bounds checks, bounded search and author order.
 - Use BetterModel 3.8.0 public ModelAssetsEvent (PLAYER) and reload events for /pmtest. Keep the manual gallery independent. Bind 12 skin, 48 slot and two wing tags to cached items by RenderSource identity, refreshed with TrackerUpdateAction.itemMapping().
+- Use one Vanniktech 0.37.0 Java publication in library for verification, Maven Central and GitHub Packages. Keep Gson API, JOML runtime and annotations compile-only. Isolate release targets in separate jobs and enable signing for Central only. [library/build.gradle.kts]
 
 ## Notes
-- Package refactor verified with 11 tests, 4 baseline pack hashes, clean Javadoc, standalone consumer download, IDEA 30 to 10 external warnings, and MCTest 19 scenes with SHA-1 bf5850bd662b3f6b13c65c02fbf22484ed3f5b93. See verification/REPORT.md.
-- BetterModel v3 bone tag verification: 14 tests passed with all three client jars. Java 21 consumer counted 1,608 resources. MCTest 26.4 captured 21 scenes and 39 images on a single pack load (faaebdff947adafa4920a342495da02ad6cf92e1). Both knight poses had 12 skin and 12 armor displays. See...
 - Free rotation final checks: 19 tests with client jars, Java 21 consumer and Javadoc passed. MCTest 26.4 rendered both 1.21.4 FIXED and 26.4 XYZ twice, 23 scenes, 43 PNGs, SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9. Head coverage identical, face shading differs. See verification/REPORT.md.
 - Java presets verified: 20 tests, Javadoc, regular and relocated consumers. All three official pack hashes preserved even with only consumer-all.jar on Java 21. No embedded preset JSON. MCTest 26.4 had identical SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9 across 23 scenes. See...
 - Unified armor compiler verification: 23 tests passed including all three official pack fingerprints, Javadoc and both Java 21 consumers. MCTest 26.4 captured 27 scenes / 48 PNGs with one pack load (88af2b9d1cdcb6a518a9ff6f5d52e1281e4370c0). Fallback matched second:knight exactly below the sky....
@@ -48,6 +46,8 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - New feature: Add DisplayContext API [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java]
 - BetterModel 3.8.0 /pmtest passed 34 Gradle tests and MCTest 26.4 integration with 62 stable display UUIDs, zero after removal, external nested equipment, failed reload recovery and restored SHA-1 563908821f9ef0322dd09ec017b79e18e96278d2. See verification/REPORT.md and...
 - gotcha: BetterModel 3.8.0 Commands.kt:278 /bm play calls limb.getOrCreate(player.wrap()) on a player EntityTracker. PlayerTag.java:115 only resolves cached Preview DummyTracker sources. pm_player has no cubes and unbound tags return air. Successful pack delivery cannot bind a player.
+- New feature: Add test command [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java]
+- PlayerModel 1.0.0 publication verified with 34 tests, 53 header-only edits, POM and Gradle metadata Java 21 consumers (regular and Shadow), local GPG verification of 5 signatures, stable tag checks and two remote task dry runs. Use :library:publishAllPublicationsToVerificationRepository. No...
 
 ## Key files
 - `1.21.4`

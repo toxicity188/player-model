@@ -1,3 +1,10 @@
+/*
+ * This source file is part of PlayerModel.
+ * Copyright (c) 2026 toxicity188
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for the full license text.
+ */
+
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import io.github.toxicity188.playermodel.PlayerModel;

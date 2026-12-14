@@ -7,6 +7,8 @@ paper = "io.papermc.paper:paper-api:26.3.build.277-stable"
 bettermodel = "io.github.toxicity188:bettermodel-bukkit-api:3.8.0"
 
 [plugins]
+licenser = { id = "dev.yumi.gradle.licenser", version = "4.0.0" }
+maven-publish = { id = "com.vanniktech.maven.publish", version = "0.37.0" }
 shadow = { id = "com.gradleup.shadow", version = "9.6.1" }
 run-paper = { id = "xyz.jpenilla.run-paper", version = "3.1.0" }
 resource-factory = { id = "xyz.jpenilla.resource-factory-paper-convention", version = "1.5.0" }

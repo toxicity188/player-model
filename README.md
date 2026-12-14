@@ -6,21 +6,16 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 
 Open the [editable equipment](test-plugin/src/main/resources/assets/rpg/equipment) in Blockbench. The test plugin uses manual displays for the gallery and BetterModel's `steve` rig for motion checks. See the [Korean verification report](verification/REPORT.md) for the tested versions, source revisions, evidence and remaining gaps.
 
-## Build and consume
+## Installation
 
-Use JDK 25 to run the included Gradle 9.9.4 wrapper. Install JDK 21 for the library and its tests. The two root subprojects are `library` and `test-plugin`.
+PlayerModel requires **Java 21 or newer**. The Paper test plugin requires Java 25 and is excluded from publication. PlayerModel uses the [MIT License](LICENSE). Keep the [upstream notices](NOTICE) when redistributing the library.
 
-```sh
-bash gradlew clean test check build :library:javadoc :test-plugin:build
-bash gradlew :library:publishLibraryPublicationToVerificationRepository
-node verification/consumer/verify.mjs
-```
+### Maven Central
 
-On Windows use `./gradlew.bat` instead of `bash gradlew`. The local Maven repository is `library/build/repository`. For a separate Gradle project use the following Kotlin DSL, replacing the path with your own. No external release is implied.
+Use the tag of a published [release](https://github.com/toxicity188/player-model/releases) as the version. These examples use the configured version `1.0.0`. For an unreleased checkout, see [local verification](docs/publishing.md).
 
 ```kotlin
 repositories {
-    maven { url = uri("/path/to/player-model/library/build/repository") }
     mavenCentral()
 }
 dependencies {
@@ -28,9 +23,39 @@ dependencies {
 }
 ```
 
-Gson 2.15.0 is an API dependency because public methods accept `Gson`. JOML 1.10.9 remains a runtime dependency. If shading Gson, relocate the caller and PlayerModel together so the injection site uses the same Gson class. A server-provided Gson cannot cross a relocated signature. The [consumer fixture](verification/consumer/Consumer.java) runs on Java 21 both from the regular classpath and from a Shadow JAR with PlayerModel and Gson relocated. The built-in [skin](library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java) and [armor](library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java) presets are Java code. Relocation needs no preset resource rules. Vanilla equipment definitions and textures still come from `VanillaAssets`.
+```xml
+<dependency>
+    <groupId>io.github.toxicity188</groupId>
+    <artifactId>playermodel</artifactId>
+    <version>1.0.0</version>
+</dependency>
+```
 
-Add `--download` to the verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
+### GitHub Packages
+
+Use the same dependency with the following Gradle repositories. Set `GITHUB_ACTOR` to your GitHub login and `GITHUB_TOKEN` to a personal access token (classic) with `read:packages`. In Actions, a workflow with package access can use its built-in token with `packages: read`.
+
+```kotlin
+repositories {
+    maven("https://maven.pkg.github.com/toxicity188/player-model") {
+        credentials {
+            username = providers.environmentVariable("GITHUB_ACTOR").orNull
+            password = providers.environmentVariable("GITHUB_TOKEN").orNull
+        }
+        content { includeModule("io.github.toxicity188", "playermodel") }
+    }
+    mavenCentral()
+}
+dependencies {
+    implementation("io.github.toxicity188:playermodel:1.0.0")
+}
+```
+
+### Dependencies and shading
+
+Gson 2.15.0 is an API dependency because public methods accept `Gson`. JOML 1.10.9 is a runtime dependency. JetBrains Annotations are compile-only and omitted from both publication formats. If shading Gson, relocate the caller and PlayerModel together so the injection site uses the same Gson class. A server-provided Gson cannot cross a relocated signature. The [consumer fixture](verification/consumer/Consumer.java) runs on Java 21 both from the regular classpath and from a Shadow JAR with PlayerModel and Gson relocated. The built-in [skin](library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java) and [armor](library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java) presets are Java code. Relocation needs no preset resource rules. Vanilla equipment definitions and textures still come from `VanillaAssets`.
+
+See the [developer guide](docs/publishing.md) for local installation, header checks, consumer tests and release instructions.
 
 ## Package migration
 

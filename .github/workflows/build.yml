@@ -1,5 +1,5 @@
 name: Build
-on: [push, pull_request]
+on: [push, pull_request, workflow_call]
 permissions:
   contents: read
 jobs:
@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -14,5 +16,5 @@ jobs:
             21
             25
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository
+      - run: bash gradlew clean checkLicenses test check build :library:javadoc :test-plugin:build :library:publishAllPublicationsToVerificationRepository
       - run: node verification/consumer/verify.mjs

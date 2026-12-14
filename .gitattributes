@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+LICENSE text eol=lf
+LICENSE_HEADER text eol=lf
+NOTICE text eol=lf
