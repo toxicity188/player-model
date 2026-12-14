@@ -73,6 +73,52 @@ public class PlayerModelTest {
     }
 
     @Test
+    void betterModelOrderUsesIndependentNamesAndReusesDigests() {
+        var naming = Pack.Naming.defaults(true);
+        var alphabet = "abcdefghijkmnlopqrstuvwxyz0123456789";
+        var names = new HashSet<String>();
+        for (int index = 0; index <= 1296; index++) {
+            var key = "player/" + index;
+            var name = naming.models().apply(key);
+            assertTrue(names.add(name));
+            assertEquals(name, naming.models().apply(key));
+            if (index < 36) assertEquals(alphabet.substring(index, index + 1), name);
+        }
+        assertEquals("ab", naming.models().apply("player/36"));
+        assertEquals("99", naming.models().apply("player/1295"));
+        assertEquals("aab", naming.models().apply("player/1296"));
+        assertEquals("a", naming.textures().apply("texture"));
+        assertEquals("a", naming.items().apply("item"));
+    }
+
+    @Test
+    void sharedPackAllocatorsSkipExistingNames() {
+        var shared = Pack.Naming.defaults(true);
+        shared.textures().apply("existing");
+        shared.models().apply("existing");
+        shared.models().apply("another");
+        shared.items().apply("existing");
+        var builder = PlayerModel.builder().namespace("bettermodel")
+            .obfuscate(true)
+            .naming(shared.textures(), shared.models(), shared.items());
+        var model = builder.build();
+        var paths = model.resources().stream().map(PackResource::path).collect(Collectors.toSet());
+        assertFalse(paths.contains("assets/bettermodel/textures/item/a.png"));
+        assertFalse(paths.contains("assets/bettermodel/models/item/a.json"));
+        assertFalse(paths.contains("assets/bettermodel/models/item/b.json"));
+        assertFalse(paths.contains("assets/bettermodel/items/a.json"));
+        assertTrue(paths.contains("assets/bettermodel/textures/item/b.png"));
+        assertTrue(paths.contains("assets/bettermodel/models/item/c.json"));
+        var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        var head = requireNonNull(model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD));
+        assertEquals(ResourceKey.parse("bettermodel:b"), head.itemModel());
+        assertTrue(paths.contains("assets/bettermodel/items/b.json"));
+        closed(model);
+        assertThrows(IllegalArgumentException.class, () -> builder.naming(path -> "same").build());
+        assertThrows(IllegalArgumentException.class, () -> builder.naming(path -> null, path -> path, path -> path).build());
+    }
+
+    @Test
     void presetAndOverlayIndices() {
         var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(8, 8, 0xFF123456);

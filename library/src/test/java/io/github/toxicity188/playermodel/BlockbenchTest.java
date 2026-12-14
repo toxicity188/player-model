@@ -61,6 +61,14 @@ class BlockbenchTest {
         }
         PlayerModelTest.closed(model);
         assertEquals("7d2093f0642c303528e8a90de44f799ba8280ec60901aa8be826113d71a7596b", PlayerModelTest.fingerprint(model));
+        // A previous build with fewer models must not reserve any names.
+        builder.obfuscate(true).binaryOverlays(true).build();
+        var shortened = builder.binaryOverlays(false).build();
+        PlayerModelTest.closed(shortened);
+        var fingerprint = PlayerModelTest.fingerprint(shortened);
+        assertEquals(fingerprint, PlayerModelTest.fingerprint(other.obfuscate(true).build()));
+        assertEquals(fingerprint, PlayerModelTest.fingerprint(builder.build()));
+        assertEquals(PlayerModelTest.fingerprint(model), PlayerModelTest.fingerprint(builder.obfuscate(false).build()));
         var chest = EquipmentData.builder().slot(EquipmentSlot.CHEST).asset(ID);
         var parts = model.equipment(chest.build());
         assertSame(parts, model.equipment(chest.build()));

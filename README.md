@@ -130,7 +130,22 @@ The compiler and downloader each derive a Gson configuration from their argument
 | 26.3 | 97.1 | XYZ cuboid fields, applied X then Y then Z |
 | 26.4 (default) | 104.0 | Same cuboid representation as 26.3 |
 
-Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. Files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. These paths also work with the separate items atlas. The optional `naming` function must map each path deterministically to a legal, unique path. The compiler rejects collisions and shares identical static bytes. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
+Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. By default, files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
+
+### Resource path obfuscation
+
+`PlayerModel.builder().obfuscate(true)` enables independent texture, model and item sequences. Each build starts at `textures/item/a.png`, `models/item/a.json` and `items/a.json`. The atlas prefix stays in place. The order matches [BetterModel v3](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/pack/PackObfuscator.java), including `k, m, n, l, o` and low digits first (`9`, `ab`, `bb`). The default is off.
+
+PNG and model bytes still use SHA-256 for deduplication. Equipment IDs, CMD selectors and `omitMinecraftNamespace` keep their meanings. Adding assets can renumber paths. Refresh `ModelData.itemModel()` with the matching pack.
+
+Use a dedicated namespace for independent builds. When merging into BetterModel's namespace, pass the pack owner's existing allocators in this order.
+
+```java
+builder.namespace("bettermodel")
+    .naming(textures::obfuscate, models::obfuscate, items::obfuscate);
+```
+
+Both `naming(mapper)` and the three-function overload override the built-in sequence. Each mapper receives `player/<digest>` or `player/<item name>` and returns a unique relative path without the extension or atlas prefix. The caller owns external state. Use the same initial allocation order for repeatable builds. PlayerModel detects conflicts inside its own output and cannot see entries already written by other pack producers.
 
 Use a separate FIXED item display for each occupied skin or equipment part. Bind `ModelData.itemModel()` and replace **all four** CMD lists, including empty ones. Colors are unsigned 24-bit RGB. Apply native glint to the desired equipment display only. `part(limb)` returns null for missing geometry. Clear previously occupied displays when applying `CompiledParts.EMPTY`. Unknown slot and asset pairs throw from `equipment(data)`. Use `findEquipment(EquipmentData.of(asset, slot))` for a nullable lookup. Invalid variants, trims or palettes on registered pairs still throw. Discover available options through `equipmentSlots()`, `textures(asset, slot)`, `trims(asset, slot)` and `trimPalettes()`. These snapshots are immutable. The implicit original texture has no variant key. See [the Paper adapter](test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java).
 

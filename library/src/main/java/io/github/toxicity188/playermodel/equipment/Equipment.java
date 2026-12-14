@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -165,7 +166,7 @@ public final class Equipment {
         private final Pack pack;
         private final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
         private final Map<String, Map<ResourceKey, JsonObject>> items = new TreeMap<>();
-        private final Map<Key, Definition> definitions = new HashMap<>();
+        private final Map<Key, Definition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
         private final Map<Texture.Png, String> images = new HashMap<>();
         private final Map<Texture.Png, TrimTexture> masks = new HashMap<>();
         private final Map<Model, String> models = new HashMap<>();

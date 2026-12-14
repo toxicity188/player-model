@@ -59,6 +59,17 @@ class ClientTest {
             var head = compact.equipment(trimmed).part(PlayerLimb.HEAD);
             assertNotNull(head);
             assertEquals(List.of("leather", "sentry"), head.strings());
+            var shortened = builder.obfuscate(true).build();
+            PlayerModelTest.closed(shortened);
+            assertEquals(compact.resources().size(), shortened.resources().size());
+            assertEquals(compact.equipmentSlots(), shortened.equipmentSlots());
+            var renamed = shortened.equipment(trimmed).part(PlayerLimb.HEAD);
+            assertNotNull(renamed);
+            assertEquals(head.strings(), renamed.strings());
+            assertEquals(head.colors(), renamed.colors());
+            assertNotEquals(head.itemModel(), renamed.itemModel());
+            var item = "assets/playermodel/items/" + renamed.itemModel().path() + ".json";
+            assertTrue(shortened.resources().stream().anyMatch(file -> file.path().equals(item)));
             for (var slot : EquipmentSlot.values()) {
                 var armor = model.equipment(EquipmentData.builder().asset(ResourceKey.parse("leather")).slot(slot)
                     .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold")).build());

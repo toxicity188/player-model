@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -28,13 +29,13 @@ public final class Pack {
     public final boolean omitMinecraftNamespace;
     private final Map<String, PackResource> entries = new TreeMap<>();
     private final String namespace;
-    private final UnaryOperator<String> naming;
+    private final Naming naming;
     public final boolean baseline;
 
     public Pack(
         String namespace,
         String version,
-        UnaryOperator<String> naming,
+        Naming naming,
         Gson gson,
         boolean omitMinecraftNamespace
     ) {
@@ -43,6 +44,43 @@ public final class Pack {
         this.namespace = namespace;
         this.naming = naming;
         baseline = version.equals("1.21.4");
+    }
+
+    /**
+     * Resolves independent paths for a single compilation or a caller-owned pack.
+     *
+     * @param textures texture path mapper
+     * @param models model path mapper
+     * @param items item definition path mapper
+     * @hidden
+     */
+    @ApiStatus.Internal
+    public record Naming(
+        UnaryOperator<String> textures,
+        UnaryOperator<String> models,
+        UnaryOperator<String> items
+    ) {
+        // BetterModel v3 PackObfuscator.Order uses this exact alphabet and writes low digits first.
+        private static final String ALPHABET = "abcdefghijkmnlopqrstuvwxyz0123456789";
+
+        public static Naming defaults(boolean obfuscate) {
+            if (obfuscate) return new Naming(order(), order(), order());
+            return new Naming(UnaryOperator.identity(), UnaryOperator.identity(), UnaryOperator.identity());
+        }
+
+        private static UnaryOperator<String> order() {
+            var names = new HashMap<String, String>();
+            return path -> names.computeIfAbsent(path, ignored -> name(names.size()));
+        }
+
+        private static String name(int index) {
+            var result = new StringBuilder();
+            do {
+                result.append(ALPHABET.charAt(index % ALPHABET.length()));
+                index /= ALPHABET.length();
+            } while (index > 0);
+            return result.toString();
+        }
     }
 
     public static JsonObject object(Object... pairs) {
@@ -110,20 +148,26 @@ public final class Pack {
         return key;
     }
 
+    private static String mapped(UnaryOperator<String> mapper, String name) {
+        var path = mapper.apply("player/" + name);
+        if (path == null) throw new IllegalArgumentException("Missing output path for player/" + name);
+        return path;
+    }
+
     public String texture(byte[] png) {
-        var path = "item/" + naming.apply("player/" + digest("SHA-256", png));
+        var path = "item/" + mapped(naming.textures, digest("SHA-256", png));
         return write("textures", path, ".png", png).format(omitMinecraftNamespace);
     }
 
     public ResourceKey item(String name, JsonObject model) {
-        return write("items", naming.apply("player/" + name), ".json", encode(object("model", model)));
+        return write("items", mapped(naming.items, name), ".json", encode(object("model", model)));
     }
 
     public String model(JsonArray elements, JsonObject textures, List<Double> fixed) {
         var model = object("textures", textures, "elements", elements);
         if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
         var bytes = encode(model);
-        var path = "item/" + naming.apply("player/" + digest("SHA-256", bytes));
+        var path = "item/" + mapped(naming.models, digest("SHA-256", bytes));
         return write("models", path, ".json", bytes).format(omitMinecraftNamespace);
     }
 

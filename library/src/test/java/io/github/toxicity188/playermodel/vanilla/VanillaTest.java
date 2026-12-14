@@ -159,9 +159,11 @@ class VanillaTest {
             .trimPalette(palette, List.of(1, 2, 3, 4, 5, 6, 7, 8));
         var compact = builder.build();
         var explicit = builder.omitMinecraftNamespace(false).build();
-        for (var model : List.of(compact, explicit)) {
+        var shortExplicit = builder.obfuscate(true).build();
+        var shortCompact = builder.omitMinecraftNamespace(true).build();
+        for (var model : List.of(compact, explicit, shortCompact, shortExplicit)) {
             PlayerModelTest.closed(model);
-            var prefix = model == compact ? "" : "minecraft:";
+            var prefix = model == compact || model == shortCompact ? "" : "minecraft:";
             var selection = EquipmentData.builder(asset, slot).color(77).texture(texture).trim(pattern, palette);
             var parts = requireNonNull(model.findEquipment(selection.build()));
             var head = requireNonNull(parts.part(PlayerLimb.HEAD));
@@ -169,7 +171,7 @@ class VanillaTest {
             assertEquals(List.of(prefix + "nested/suit", prefix + "stripe", prefix + "silver"), strings);
             assertEquals("minecraft", head.itemModel().namespace());
             var item = model.resources().stream()
-                .filter(file -> file.path().endsWith("/items/player/equipment/head/head.json"))
+                .filter(file -> file.path().equals("assets/minecraft/items/" + head.itemModel().path() + ".json"))
                 .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model"))
                 .findFirst().orElseThrow();
             var branch = item.getAsJsonArray("cases").get(0).getAsJsonObject();

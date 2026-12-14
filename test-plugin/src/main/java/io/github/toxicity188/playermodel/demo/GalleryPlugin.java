@@ -89,12 +89,18 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             var cache = getDataFolder().toPath();
             var local = cache.resolve(version + ".jar");
             var assets = Files.exists(local) ? VanillaAssets.fromJar(version, local) : VanillaAssets.download(version, cache);
-            var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(assets);
+            var obfuscate = Boolean.parseBoolean(System.getenv("PLAYERMODEL_OBFUSCATE"));
+            var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(assets).obfuscate(obfuscate);
             try (var input = Objects.requireNonNull(getResource("rotations.bbmodel"))) {
                 var data = input.readAllBytes();
                 var crest = ResourceKey.parse("example:crest");
                 builder.equipment(crest, data);
-                baseline = PlayerModel.builder().namespace("baseline").targetVersion("1.21.4").equipment(crest, data).build();
+                baseline = PlayerModel.builder()
+                    .namespace("baseline")
+                    .targetVersion("1.21.4")
+                    .equipment(crest, data)
+                    .obfuscate(obfuscate)
+                    .build();
             }
             for (var name : RPG) {
                 var key = ResourceKey.of("rpg", name);

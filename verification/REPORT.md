@@ -2,6 +2,41 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 순차 경로 난독화
+
+PlayerModel `0669ec94aa174573623cdc89ad63b7651191885d`를 기준으로 [BetterModel v3의 PackObfuscator.Order](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/pack/PackObfuscator.java)를 대조했다. 기본값은 비활성화다. 활성화하면 빌드마다 텍스처, 모델, 아이템이 각각 `a`부터 시작한다. 원본의 문자 순서와 낮은 자리 우선 표기를 유지했다. 0부터 세면 35, 36, 1295, 1296번은 각각 `9`, `ab`, `99`, `aab`다.
+
+### 용량
+
+동일한 입력과 기본 namespace 생략 설정을 사용했다. 단위는 바이트다. JSON은 `.json` 본문 합계, 전체는 압축 전 모든 파일 본문 합계다. ZIP은 JDK 25의 기본 `ZipOutputStream`으로 각 항목의 시간을 0으로 고정했다. 26.4 단독 수치는 전시 ZIP의 `assets/playermodel/`만 원래 순서대로 다시 압축해 측정했다. 같은 방식으로 전체를 다시 압축한 결과는 실제 전송 ZIP과 바이트 단위로 일치했다.
+
+| 범위 | 항목 | 기본 | 난독화 | 감소율 |
+| --- | --- | ---: | ---: | ---: |
+| PlayerModel 26.4 | 파일 수 | 3,273 | 3,273 | 0% |
+| | JSON | 5,601,571 | 4,384,152 | 21.73% |
+| | 전체 | 5,729,703 | 4,512,284 | 21.25% |
+| | ZIP | 2,342,845 | 1,523,915 | 34.95% |
+| 병합 전시 팩 | 파일 수 | 7,560 | 7,560 | 0% |
+| | JSON | 10,029,363 | 8,313,789 | 17.11% |
+| | 전체 | 10,229,558 | 8,513,984 | 16.77% |
+| | ZIP | 4,489,421 | 3,210,236 | 28.49% |
+
+병합 팩은 위 26.4 출력, 1.21.4 형식의 `baseline` 1,590개, BetterModel 2,696개와 `pack.mcmeta`를 포함한다. 앞의 두 namespace만 난독화했다. ZIP 중복 경로는 없었다. 텍스처 참조를 PNG의 SHA-256으로 치환하고 모델 참조를 해당 모델의 정규화된 SHA-256으로 치환했다. 두 출력에서 종류별 본문 해시와 중복 횟수가 모두 일치했다. 26.4 텍스처 220개와 모델 3,021개에는 각각 중복이 없었다. 아이템 32개는 선택 경로별로 유지했다.
+
+### 계약 검증
+
+- `./gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository '-PclientDir=.gradle/research'`와 `node verification/consumer/verify.mjs`를 실행했다. 라이브러리 31개, 플러그인 1개, Java 21 일반 및 재배치 소비자가 통과했다. Javadoc 경고는 없었다. IntelliJ에서 변경한 Java 파일의 오류는 없었다. 전시 플러그인의 기존 Paper 실험 API 경고 6개가 남았다.
+- 1.21.4, 26.3, 26.4 공식 JAR의 기존 팩 지문, 내부 참조, 런타임 아이템 경로와 CMD를 확인했다. 별도 테스트로 입력 순서, Builder 재사용, 경계값, namespace 생략, 외부 이름 충돌을 검사했다.
+- 별도 로컬 Java 검사에서 BetterModel 3.8.0 Paper JAR의 `Order`를 리플렉션으로 생성해 `naming(textures::obfuscate, models::obfuscate, items::obfuscate)`에 주입했다. 26.4 바닐라와 examples 입력에서 내장 방식과 2,887개 경로 및 바이트가 일치했다. 각 할당기에서 `a`를 먼저 예약하자 세 종류 모두 해당 경로를 건너뛰었다. 실제 전시는 서로 다른 namespace를 사용했다. BetterModel 엔진 자체는 수정하지 않았다.
+
+### 실제 클라이언트
+
+[전시 실행 절차](mctest/README.md)를 따라 Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0, Fabric 26.4 및 MCTest 26.4.0.1에서 검증했다. 화면은 1280×720, GUI 배율은 2다. PowerShell에서 `$env:PLAYERMODEL_OBFUSCATE='false'`와 `'true'`로 각각 `./gradlew.bat :test-plugin:runServer --no-configuration-cache`를 실행한다. `./gradlew.bat -p verification/mctest runClient`로 클라이언트를 시작한다. HUD가 보이면 `node verification/mctest/control.mjs connect key=f1 paths`를 사용하고, 숨겨져 있으면 `node verification/mctest/control.mjs paths`를 사용한다. 다음 실행 전에 PNG와 `http://127.0.0.1:25585/gallery.zip`을 별도로 보관한다.
+
+기본 팩 SHA-1은 변경 전후 모두 `bc0f5d3ff16a4358a14f1e159ae6deade8cb8834`이고 난독화 팩은 `c5fbe35a924d73f4f2e1e65375fa81d74dd7cb8d`다. 두 팩 모두 `SUCCESSFULLY_LOADED`를 확인했다. 모델·텍스처 로드 오류는 없었다. 1.21.4와 26.3 클라이언트는 실행하지 않았다.
+
+움직이는 하늘이 있는 상단 112행을 제외했다. classic, slim, rotation_fixed, reference, [sentry 기본](evidence/paths/sentry-off.png)과 [난독화](evidence/paths/sentry-on.png)는 각각 차이가 0픽셀이었다. [trim 기본](evidence/paths/trim-off.png)과 [난독화](evidence/paths/trim-on.png)는 오른쪽 글린트 장비 영역에서 31,088픽셀이 달랐다. [aegis_dusk 기본](evidence/paths/aegis_dusk-off.png)과 [난독화](evidence/paths/aegis_dusk-on.png)는 (608, 161), (539, 314), (647, 567)에서 색이 달랐다. 난독화 상태에서 두 번 더 촬영해도 같은 결과였다. 이 3픽셀의 원인은 확인하지 못했다.
+
 ## DI와 바닐라 에셋 API 검증
 
 기준 커밋은 PlayerModel `1f1545831d8d781ed786c6f774e5033337377ea6`과 BetterModel `19048a6af748c8cb8b682e72dbd1fef8604d38b7`이다. BetterModel은 읽기 전용으로 확인했다.

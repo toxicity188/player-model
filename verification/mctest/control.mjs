@@ -68,6 +68,15 @@ async function gallery(mode) {
     }
     if ((await step("status")).overlay) throw Error("Loading overlay still visible");
     await wait(1800);
+    if (mode === "paths") {
+        for (const scene of ["classic", "slim", "trim", "aegis_dusk", "rotation_fixed", "reference", "sentry"]) {
+            await step(scene);
+            await wait(1000);
+            console.log(scene, (await step("shot=paths-" + scene)).path);
+        }
+        await step("clear");
+        return;
+    }
     const shots = mode !== "capture" ? {} : {
         gallery: ["front", "back"],
         classic: ["front", "side", "back", "close"],
@@ -141,7 +150,7 @@ async function gallery(mode) {
 
 try {
     for (const arg of process.argv.slice(2)) {
-        if (["capture", "rpg-capture", "motion"].includes(arg)) {
+        if (["capture", "rpg-capture", "motion", "paths"].includes(arg)) {
             await gallery(arg);
             continue;
         }

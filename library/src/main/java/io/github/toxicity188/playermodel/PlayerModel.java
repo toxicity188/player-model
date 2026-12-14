@@ -54,7 +54,7 @@ public final class PlayerModel {
         var pack = new Pack(
             builder.namespace,
             builder.version,
-            builder.naming,
+            builder.naming != null ? builder.naming : Pack.Naming.defaults(builder.obfuscate),
             builder.gson,
             builder.omitMinecraftNamespace
         );
@@ -205,7 +205,8 @@ public final class PlayerModel {
         private final List<Consumer<Equipment.Compiler>> materials = new ArrayList<>();
         private String namespace = "playermodel";
         private String version = "26.4";
-        private UnaryOperator<String> naming = UnaryOperator.identity();
+        private @Nullable Pack.Naming naming;
+        private boolean obfuscate;
         private @Nullable VanillaAssets vanilla;
         private boolean binary;
         private Gson gson = Inputs.DEFAULT_GSON;
@@ -269,7 +270,22 @@ public final class PlayerModel {
         }
 
         /**
-         * Maps output paths before writing references.
+         * Enables BetterModel's sequential names. Disabled by default. Each build starts fresh
+         * for textures, models and items. Explicit naming functions take precedence.
+         * Use a dedicated namespace or share the pack owner's naming functions when merging.
+         *
+         * @param enabled whether to shorten generated paths
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "_ -> this", mutates = "this")
+        public @NotNull Builder obfuscate(boolean enabled) {
+            obfuscate = enabled;
+            return this;
+        }
+
+        /**
+         * Maps all output paths with one function. Overrides {@link #obfuscate(boolean)}.
          *
          * @param mapper deterministic function retained for subsequent builds, called on logical paths
          * @return this builder with a deterministic, collision-free relative path mapper
@@ -277,7 +293,33 @@ public final class PlayerModel {
          */
         @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder naming(@NotNull UnaryOperator<String> mapper) {
-            naming = Objects.requireNonNull(mapper);
+            return naming(mapper, mapper, mapper);
+        }
+
+        /**
+         * Maps relative paths independently. Pass the same allocators used by the enclosing pack,
+         * for example {@code naming(textures::obfuscate, models::obfuscate, items::obfuscate)}.
+         * Functions receive {@code player/} followed by a SHA-256 digest or an item name.
+         * Return unique legal paths within each kind, without extensions or the atlas prefix.
+         * The caller owns their state across builds. Overrides {@link #obfuscate(boolean)}.
+         *
+         * @param textures texture path mapper
+         * @param models model path mapper
+         * @param items item definition path mapper
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "_, _, _ -> this", mutates = "this")
+        public @NotNull Builder naming(
+            @NotNull UnaryOperator<String> textures,
+            @NotNull UnaryOperator<String> models,
+            @NotNull UnaryOperator<String> items
+        ) {
+            naming = new Pack.Naming(
+                Objects.requireNonNull(textures),
+                Objects.requireNonNull(models),
+                Objects.requireNonNull(items)
+            );
             return this;
         }
 
