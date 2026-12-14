@@ -41,8 +41,10 @@ public record CompiledParts(
     }
 
     private static <K extends Enum<K>> Map<K, ModelData> copy(Class<K> type, Map<K, ModelData> source) {
+        if (source.isEmpty()) return Map.of();
         var result = new EnumMap<K, ModelData>(type);
-        result.putAll(Map.copyOf(source));
+        result.putAll(source);
+        if (result.containsValue(null)) throw new NullPointerException("Null model data");
         return Collections.unmodifiableMap(result);
     }
 

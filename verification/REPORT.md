@@ -2,7 +2,69 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
-## RPG 아머와 BetterModel 동작 검증
+## 모델 재사용과 CMD 비용
+
+기준은 PlayerModel `901378f81e440163bb9c495dee74fabce50d5e25`다. 공개 API와 바닐라·커스텀 공통 컴파일 경로를 유지했다. 아래 수치는 로컬 JDK 21.0.8에서 얻은 중앙값이다. 서버 틱, 네트워크, 클라이언트 FPS는 측정 범위에서 제외했다.
+
+### 원본 대조
+
+- [DynamicUV UVMappedFace](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/library/src/main/java/kr/toxicity/library/dynamicuv/UVMappedFace.java)는 텍스처 순번과 면 방향, 위치, 픽셀 벡터를 MD5로 해싱해 36진수 이름을 만든다. `UVModel.BuildContext`가 모은 `UVByteBuilder`는 경로로 비교한다. 기존 PlayerModel은 매번 JSON을 만들고 UTF-8 직렬화와 SHA-256 계산을 마친 뒤 중복을 걸렀다. 이제 `Skins`는 면 방향과 양 끝 좌표로 픽셀을 비교한다. 기본 레이어는 순서가 있는 픽셀 목록, 외부 레이어는 픽셀별 불투명·반투명 모델 ID를 빌드 중 공유한다. `Pack`의 SHA-256 경로 규칙은 유지한다.
+- [UVElement](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/library/src/main/java/kr/toxicity/library/dynamicuv/UVElement.java)의 `shiftColor(-1)`처럼 한 픽셀의 두 분기는 같은 색 인덱스를 쓴다. 기본 RGB 뒤에 외부 RGB가 이어진다. float와 flag는 각각 0부터 시작한다. `range_dispatch`는 알파 0–63을 숨기고 64–191에 반투명, 192–255에 불투명 모델을 쓴다. `condition`은 알파가 0보다 크면 표시한다. DynamicUV의 누락 색 기본값 0과 PlayerModel의 흰색 기본값은 다르다. 정상 CMD는 모든 색을 채우며 기존 기본값도 보존했다.
+- [ArmorModel ArmorDataResult](https://github.com/toxicity188/ArmorModel/blob/cce06ff398a7d9e05f0f122d082050f148009d6e/library/src/main/java/kr/toxicity/library/armormodel/ArmorDataResult.java)는 염색 뒤에 팔레트 8색을 넣는다. PlayerModel도 색 0과 1–8을 사용한다. 추가 레이어 염색은 9부터다. `ArmorImageProcessor`의 회색 8구간과 달리 명시적 원본 팔레트가 있으면 원본 샘플로 매칭하며 반투명 마스크도 보존한다. 문자열 0·1·2는 장비·패턴·변형이다. 변형을 선택하면 해당 키를, 선택하지 않으면 장비 키를 트림 재질과 비교한다. 네임스페이스까지 같을 때만 `_darker`를 우선하고 없으면 기본 팔레트를 쓴다.
+- `Texture`와 `TrimTexture`의 기존 배열은 같은 인스턴스를 공유한 경우에만 같았다. 바닐라 마스크 재사용에는 유효했지만 따로 읽은 같은 PNG는 캐시에서 빗나갔다. 새 키는 해시를 보관하고 실제 바이트까지 비교한다. 같은 커스텀 마스크의 분리 결과를 재사용하며 바인딩별 덮을 면도 패턴마다 복제하지 않는다. 모델은 FIXED 회전, 면별 UV·틴트, 참조한 PNG를 포함해 비교하고 아이템의 CMD 틴트는 참조마다 설정한다.
+- 예제 기사와 템플릿을 함께 넣으면 쓰이지 않는 번호 20개가 사라지고 모델이 1,584개에서 1,576개로 줄었다. 두 모델의 입자용 텍스처는 처음 사용한 번호로 바뀌었다. 입자와 미사용 번호를 제외하고 모델 경로를 실제 내용 해시로 치환한 아이템 트리의 SHA-256은 양쪽 모두 `659012fa41d7d726d12f03e6d1a2a37c2ba8274ac73ad4cce1440cf43c9b200e`였다. 이전 커스텀 팩은 다시 빌드해야 한다.
+
+### 전후 측정
+
+[Performance.java](Performance.java)를 두 JAR에 동일하게 실행했다. 혼합 입력은 26.4 공식 클라이언트 JAR, 기사 예제와 템플릿, RPG 3종과 슬롯별 dusk·filigree다. 스킨 단독은 기본 3단계 알파를 사용한다. 출력은 라이브러리 리소스만 집계하며 ZIP은 고정 시각과 JDK 기본 압축을 사용한다. 모델 쓰기는 최종 모델 경로별 `naming` 호출 수의 합으로, 직렬화와 SHA-256 계산을 통과한 횟수다.
+
+| 입력 | 모델 JSON | 모델 쓰기 | PNG | 원본 합계 B | ZIP B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 스킨 변경 전 | 1,568 | 4,048 | 2 | 2,033,191 | 992,197 |
+| 스킨 변경 후 | 1,568 | 1,568 | 2 | 2,033,191 | 992,197 |
+| 혼합 변경 전 | 3,036 | 5,524 | 221 | 6,088,087 | 2,295,949 |
+| 혼합 변경 후 | 3,028 | 3,028 | 220 | 6,079,934 | 2,290,122 |
+
+| 호출 | 시간 전 | 시간 후 | 할당 전 B | 할당 후 B |
+| --- | ---: | ---: | ---: | ---: |
+| 스킨 팩 빌드 | 28.30 ms | 23.08 ms | 76,922,744 | 32,982,496 |
+| 혼합 팩 빌드 | 600.02 ms | 366.41 ms | 245,970,008 | 155,040,488 |
+| Classic 12부위 | 30.66 µs | 25.52 µs | 153,688 | 110,168 |
+| Slim 이진 알파 12부위 | 28.06 µs | 23.43 µs | 146,904 | 106,776 |
+| 기본 금 흉갑 | 12 ns | 10 ns | 24 | 0 |
+| 금 흉갑과 금 트림 | 431 ns | 229 ns | 2,048 | 1,240 |
+| Aegis 흉갑 변형·염색·트림 | 390 ns | 193 ns | 2,056 | 1,144 |
+
+이전·이후 JVM을 번갈아 3회씩 실행했다. JVM마다 5회 예열하고 9회 중앙값을 구한 뒤 다시 세 중앙값의 중앙값을 냈다. 회당 빌드 1회, 스킨 1,000회, 기본 장비 100,000회, 나머지 장비 50,000회다. 빌드에는 JAR 읽기가 포함된다. 런타임은 준비된 입력으로 결과 전체를 생성하고 volatile 필드에 저장한다. 할당은 `ThreadMXBean`으로 측정한 호출 스레드의 값이다. 특히 수 ns 차이는 환경에 민감하다.
+
+고정 크기 배열과 `List.of`로 스킨 목록의 확장과 중간 복사를 줄였다. 장비는 슬롯별 맵과 미리 만든 장비 문자열을 사용한다. 변경 전후 모두 동일 알파에서 RGB 127과 128을 비교한 추가 측정의 차이는 52,224 B였다. Classic의 3,264개 색상당 16 B가 남는다. 공개 `List<Integer>`와 불변 스냅샷 계약을 유지했다. float는 기존 세 값을 재사용한다.
+
+저장소 루트에서 `CP`에 측정할 라이브러리 JAR, Gson 2.15.0, JOML 1.10.9, JetBrains annotations 26.1.0을 지정한다. 공식 클라이언트 JAR은 `.gradle/research/26.4.jar`에 둔다.
+
+```powershell
+javac -cp "$env:CP" -d .gradle/perf verification/Performance.java
+java -Xms1g -Xmx1g -cp ".gradle/perf;$env:CP" Performance
+```
+
+### 회귀 검증
+
+테스트 25개가 모두 통과했다. 1.21.4, 26.3, 26.4 공식 JAR의 바닐라 팩 지문과 두 알파 모드의 Classic·Slim CMD 지문을 유지했다. 별도 Java 21 소비자와 패키지를 재배치한 소비자는 각각 예제 리소스 1,608개를 읽었다. 라이브러리 POM의 런타임 의존성은 Gson과 JOML뿐이다. Javadoc 재검증에서 경고가 없었다. IntelliJ는 테스트 플러그인의 기존 Paper 실험적 CMD API 사용을 경고했다.
+
+```powershell
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --offline --console=plain --no-configuration-cache
+node verification/consumer/verify.mjs
+.\gradlew.bat :test-plugin:runServer --offline --no-configuration-cache --console=plain
+.\gradlew.bat -p verification/mctest runClient --offline --console=plain
+node verification/mctest/control.mjs status connect key=f1 capture
+```
+
+서버와 클라이언트는 [별도 터미널에서 실행](mctest/README.md)했다. Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1에서 정적 52장면과 동작 12장면을 검증했다. 1280×720, GUI 배율 2에서 PNG 198장을 촬영했다. 합친 팩 SHA-1은 `f0bfd4346feedf11fe6270aaa7a16761787430b9`이며 성공 로드는 1회였다. 모델·텍스처 로드 오류는 없었다. 오프라인 계정의 Realms 인증 오류는 로컬 전시에 영향을 주지 않았다. 1.21.4와 26.3 클라이언트 화면은 이번에 검증하지 않았다.
+
+- **스킨·장비·선택** — 기존 실행과 공통인 정적 PNG 88장을 비교했다. 움직이는 하늘을 줄이기 위해 위쪽 148행을 제외하면 69장이 픽셀 단위로 일치했다. 차이가 난 19장 중 11장은 광택이 있는 영역, 사선 시점 6장은 하늘이 남은 148–165행에서 차이가 났다. 바닐라 비교 2장의 차이는 네이티브 마네킹 쪽의 정면 19픽셀과 후면 23픽셀이었다.
+- **커스텀 금 트림** — 같은 PNG와 무늬로 [다른 재질에 금 트림](evidence/rpg/aegis_gold-front.png)과 [금 재질에 금 트림](evidence/rpg/aegis_darker-front.png)을 비교했다. 위쪽 148행을 제외한 영역에서 RGB가 달라진 10,705픽셀 모두 두 번째 장면에서 RGB 합이 작았다.
+- **관절** — 12개 동작 모두 90틱 동안 12개 뼈가 움직였고 스킨과 장비 위치의 최대 차이는 0이었다. BetterModel은 테스트 플러그인에서 동작을 제공한다. 라이브러리 자체는 서버나 BetterModel에 의존하지 않는다.
+
+## 이전 RPG 아머와 BetterModel 동작 검증
 
 ![Minecraft에서 왼쪽부터 중갑 기사, 레인저, 배틀메이지](evidence/rpg/rpg-front.png)
 

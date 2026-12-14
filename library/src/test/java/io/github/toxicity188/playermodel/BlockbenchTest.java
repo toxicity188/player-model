@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -54,7 +55,7 @@ class BlockbenchTest {
             assertArrayEquals(file.bytes(), second.resources().get(i).bytes());
         }
         PlayerModelTest.closed(model);
-        assertEquals("248be23fa8c11fdae20939a2dd8ca8169f64f15993c3f5dc4618366061149fbd", PlayerModelTest.fingerprint(model));
+        assertEquals("7d2093f0642c303528e8a90de44f799ba8280ec60901aa8be826113d71a7596b", PlayerModelTest.fingerprint(model));
         var chest = EquipmentData.builder().slot(EquipmentSlot.CHEST).asset(ID);
         var parts = model.equipment(chest.build());
         assertSame(parts, model.equipment(chest.build()));
@@ -142,6 +143,10 @@ class BlockbenchTest {
         var builder = PlayerModel.builder().targetVersion("1.21.4")
             .texture(ID, slot, jade, 0, variant)
             .trimPalette(gold, colors)
+            .trimPalette(jade, colors)
+            .trimPalette(ResourceKey.parse("example:jade_darker"), colors.reversed())
+            .trimPalette(ID, colors)
+            .trimPalette(ResourceKey.parse("example:knight_darker"), colors.reversed())
             .equipmentDirectory(root);
         colors.clear();
         var selection = EquipmentData.builder().asset(ID).slot(slot);
@@ -154,6 +159,12 @@ class BlockbenchTest {
         assertEquals(defaults.itemModel(), combined.itemModel());
         assertEquals(List.of("example:knight", "example:edge", "example:jade"), combined.strings());
         assertEquals(List.of(0xFFFFFF, 1, 2, 3, 4, 5, 6, 7, 8), combined.colors());
+        var darker = requireNonNull(authored.equipment(selection.trim(edge, jade).build()).part(PlayerLimb.HEAD));
+        assertEquals(List.of(0xFFFFFF, 8, 7, 6, 5, 4, 3, 2, 1), darker.colors());
+        var normal = requireNonNull(authored.equipment(selection.trim(edge, ID).build()).part(PlayerLimb.HEAD));
+        assertEquals(combined.colors(), normal.colors());
+        var original = new EquipmentData(slot, ID, null, edge, ID);
+        assertEquals(darker.colors(), requireNonNull(authored.equipment(original).part(PlayerLimb.HEAD)).colors());
         assertThrows(IllegalArgumentException.class, () -> authored.equipment(selection.texture(edge).build()));
         assertThrows(IllegalArgumentException.class, () -> builder.trimTexture(ID, slot, edge, 1, mask).build());
 
@@ -197,6 +208,44 @@ class BlockbenchTest {
         return model.resources().stream()
             .filter(resource -> resource.path().equals("assets/" + key.namespace() + "/models/" + key.path() + ".json"))
             .map(resource -> Inputs.json(resource.bytes())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void equalMasksAndTexturesShareModelsWithoutSharingTintIndices() throws IOException {
+        var example = Files.readAllBytes(Path.of("..", "examples/assets/example/equipment/knight.bbmodel"));
+        var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xFFFFFFFF);
+        var white = Inputs.png(image);
+        image.setRGB(0, 0, 0xFF000000);
+        var black = Inputs.png(image);
+        var first = ResourceKey.parse("test:first");
+        var second = ResourceKey.parse("test:second");
+        var paths = new HashSet<String>();
+        var builder = PlayerModel.builder().naming(path -> {
+            assertTrue(paths.add(path), path);
+            return path;
+        });
+        for (var asset : List.of(ID, ResourceKey.parse("second:knight"))) {
+            builder.equipment(asset, example)
+                .trimTexture(asset, EquipmentSlot.HEAD, first, 0, white)
+                .trimTexture(asset, EquipmentSlot.HEAD, second, 0, black);
+        }
+        var model = builder.build();
+        var item = model.resources().stream().filter(file -> file.path().endsWith("/equipment/head/head.json"))
+            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model")).findFirst().orElseThrow();
+        var cases = item.getAsJsonArray("cases");
+        assertEquals(cases.get(0).getAsJsonObject().get("model"), cases.get(1).getAsJsonObject().get("model"));
+        var trims = cases.get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models")
+            .get(1).getAsJsonObject().getAsJsonArray("cases");
+        var shades = new ArrayList<Integer>();
+        var ids = new HashSet<String>();
+        for (var trim : trims) {
+            var reference = trim.getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models").get(0).getAsJsonObject();
+            ids.add(reference.get("model").getAsString());
+            shades.add(reference.getAsJsonArray("tints").get(0).getAsJsonObject().get("index").getAsInt());
+        }
+        assertEquals(1, ids.size());
+        assertEquals(List.of(1, 8), shades);
     }
 
     @Test

@@ -40,7 +40,13 @@ public final class Pack {
         var result = new JsonObject();
         for (int i = 0; i < pairs.length; i += 2) {
             var value = pairs[i + 1];
-            result.add((String) pairs[i], value instanceof JsonElement json ? json : JSON.toJsonTree(value));
+            var name = (String) pairs[i];
+            switch (value) {
+                case JsonElement json -> result.add(name, json);
+                case String text -> result.addProperty(name, text);
+                case Integer number -> result.addProperty(name, number);
+                case null, default -> result.add(name, JSON.toJsonTree(value));
+            }
         }
         return result;
     }
@@ -99,23 +105,22 @@ public final class Pack {
         return write("items", naming.apply("player/" + name), ".json", encode(object("model", model)));
     }
 
-    public JsonObject model(JsonArray elements, String texture, int tint) {
-        var tints = new JsonArray();
-        if (tint >= 0) tints.add(tint(tint));
-        return model(elements, object("0", texture, "particle", texture), tints);
-    }
-
-    public JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints) {
-        return model(elements, textures, tints, List.of());
-    }
-
-    public JsonObject model(JsonArray elements, JsonObject textures, JsonArray tints, List<Double> fixed) {
+    public String model(JsonArray elements, JsonObject textures, List<Double> fixed) {
         var model = object("textures", textures, "elements", elements);
         if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
         var bytes = encode(model);
         var path = "item/" + naming.apply("player/" + digest("SHA-256", bytes));
-        var id = write("models", path, ".json", bytes);
-        var reference = object("type", "minecraft:model", "model", id.toString());
+        return write("models", path, ".json", bytes).toString();
+    }
+
+    public static JsonObject reference(String id, int index) {
+        var tints = new JsonArray(1);
+        if (index >= 0) tints.add(tint(index));
+        return reference(id, tints);
+    }
+
+    public static JsonObject reference(String id, JsonArray tints) {
+        var reference = object("type", "minecraft:model", "model", id);
         if (!tints.isEmpty()) reference.add("tints", tints);
         return reference;
     }

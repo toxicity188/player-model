@@ -168,7 +168,7 @@ public final class Blockbench {
             textures.put(index, new Geometry.UV(width, height));
         }
         if (data.outliner().isEmpty()) throw new IllegalArgumentException("No equipment slots");
-        var layers = List.of(new Texture(images, 0xFFFFFF));
+        var layers = List.of(Texture.of(images, 0xFFFFFF));
         var used = new HashSet<Integer>();
         for (var node : data.outliner()) {
             if (!(node instanceof Group group)) {

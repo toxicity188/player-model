@@ -146,7 +146,7 @@ final class Vanilla {
                 var value = layer.dyeable().color();
                 color = value == null ? 0xFFFFFF : value & 0xFFFFFF;
             }
-            list.add(new Texture(Map.of(0, bytes), color));
+            list.add(Texture.of(Map.of(0, bytes), color));
         }
         if (list.isEmpty()) throw new IllegalArgumentException("Empty layers for " + type);
         return list;

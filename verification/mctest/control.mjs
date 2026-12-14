@@ -93,6 +93,8 @@ async function gallery(mode) {
     shots.skins = ["front", "back"];
     shots.overlays = ["front", "back"];
     shots.rpg = ["front", "back"];
+    shots.aegis_gold = ["front"];
+    shots.aegis_darker = ["front"];
     for (const name of ["aegis", "ranger", "arcanist"]) {
         for (const animation of ["twist", "salute", "stride", "roll"]) {
             const start = (await events()).length;

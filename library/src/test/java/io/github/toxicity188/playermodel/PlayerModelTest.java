@@ -48,6 +48,28 @@ public class PlayerModelTest {
     }
 
     @Test
+    void skinModelsAreWrittenOncePerPack() {
+        for (boolean binary : List.of(false, true)) {
+            var paths = new HashSet<String>();
+            var model = PlayerModel.builder().binaryOverlays(binary).naming(path -> {
+                assertTrue(paths.add(path), path);
+                return path;
+            }).build();
+            assertEquals(model.resources().size(), paths.size());
+            closed(model);
+            var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+            var levels = List.of(0, 1, 63, 64, 191, 192, 255);
+            for (int i = 0; i < levels.size(); i++) image.setRGB(40, 8 + i, levels.get(i) << 24);
+            var head = requireNonNull(model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD));
+            if (binary) {
+                assertEquals(List.of(false, true, true, true, true, true, true), head.flags().subList(0, levels.size()));
+            } else {
+                assertEquals(List.of(0f, 0f, 0f, 1f, 1f, 2f, 2f), head.floats().subList(0, levels.size()));
+            }
+        }
+    }
+
+    @Test
     void presetAndOverlayIndices() {
         var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(8, 8, 0xFF123456);
@@ -145,11 +167,14 @@ public class PlayerModelTest {
                     var key = ResourceKey.parse(texture.getValue().getAsString());
                     assertTrue(paths.contains("assets/" + key.namespace() + "/textures/" + key.path() + ".png"));
                 }
+                var used = new HashSet<String>();
+                used.add("particle");
                 for (var cube : json.getAsJsonArray("elements")) {
                     for (var face : cube.getAsJsonObject().getAsJsonObject("faces").entrySet()) {
-                        assertTrue(textures.has(face.getValue().getAsJsonObject().get("texture").getAsString().substring(1)));
+                        used.add(face.getValue().getAsJsonObject().get("texture").getAsString().substring(1));
                     }
                 }
+                assertEquals(used, textures.keySet(), file.path());
             }
         }
     }

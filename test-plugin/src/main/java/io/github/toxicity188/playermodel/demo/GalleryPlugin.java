@@ -65,6 +65,7 @@ import javax.imageio.ImageIO;
 public final class GalleryPlugin extends JavaPlugin implements Listener {
     private static final List<String> RPG = List.of("aegis", "ranger", "arcanist");
     private static final ResourceKey DUSK = ResourceKey.parse("rpg:dusk");
+    private static final ResourceKey GOLD = ResourceKey.parse("gold");
     private static final ResourceKey FILIGREE = ResourceKey.parse("rpg:filigree");
     private final List<Entity> displays = new ArrayList<>();
     private final Set<UUID> ready = new HashSet<>();
@@ -103,6 +104,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 var filigree = resource(path + "_trim.png");
                 for (var slot : EquipmentSlot.values()) {
                     builder.texture(key, slot, DUSK, 0, dusk);
+                    // Identical artwork isolates the same-material trim palette in the two gold scenes.
+                    builder.texture(key, slot, GOLD, 0, dusk);
                     builder.trimTexture(key, slot, FILIGREE, 0, filigree);
                 }
             }
@@ -359,7 +362,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private static boolean rpgScene(String scene) {
         var parts = scene.split("_", 2);
         return RPG.contains(parts[0]) && (parts.length == 1 || motion(scene)
-            || Set.of("joint", "slots", "slim", "dusk", "dye", "trim", "glint", "default").contains(parts[1]));
+            || Set.of("joint", "slots", "slim", "dusk", "dye", "trim", "gold", "darker", "glint", "default").contains(parts[1]));
     }
 
     private static boolean motion(String scene) {
@@ -380,6 +383,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 case "dusk" -> data.texture(DUSK);
                 case "dye" -> data.color(0xFF3761);
                 case "trim" -> data.trim(FILIGREE, ResourceKey.parse("diamond"));
+                case "gold" -> data.texture(DUSK).trim(FILIGREE, GOLD);
+                case "darker" -> data.texture(GOLD).trim(FILIGREE, GOLD);
             }
             render(base, model.equipment(data.build()), bent, mode.equals("glint") && slot == EquipmentSlot.CHEST);
         }

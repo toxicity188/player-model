@@ -11,10 +11,11 @@ import java.util.TreeMap;
 /**
  * Alpha masks for one texture binding, indexed by shade in source palette order.
  *
+ * @param masks nonempty masks by one-based shade index
  * @hidden
  */
 @ApiStatus.Internal
-public record TrimTexture(Map<Integer, byte[]> masks) {
+public record TrimTexture(Map<Integer, Texture.Png> masks) {
     public static int rgb(BufferedImage image, int x, int y) {
         if (image.getColorModel().getNumColorComponents() == 1) {
             return image.getRaster().getSample(x, y, 0) * 0x010101;
@@ -39,8 +40,8 @@ public record TrimTexture(Map<Integer, byte[]> masks) {
                     .setRGB(x, y, alpha << 24 | 0xFFFFFF);
             }
         }
-        var result = new TreeMap<Integer, byte[]>();
-        images.forEach((shade, mask) -> result.put(shade, Inputs.png(mask)));
+        var result = new TreeMap<Integer, Texture.Png>();
+        images.forEach((shade, mask) -> result.put(shade, new Texture.Png(Inputs.png(mask))));
         return new TrimTexture(result);
     }
 }

@@ -1,6 +1,7 @@
 package io.github.toxicity188.playermodel.skin;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
@@ -13,6 +14,7 @@ import org.jetbrains.annotations.ApiStatus;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,14 +37,13 @@ public final class Skins {
 
     public Skins(Pack pack, boolean binary) {
         this.binary = binary;
-        var white = pixel(pack, 0xFFFFFFFF);
-        var translucent = binary ? white : pixel(pack, 0x80FFFFFF);
+        var cache = new Models(pack, binary);
         for (var limb : PlayerLimb.values()) {
             var preset = SkinPreset.of(limb, SkinType.CLASSIC);
             var narrow = SkinPreset.of(limb, SkinType.SLIM);
-            var normal = compile(pack, limb, limb.name(), preset, white, translucent);
+            var normal = compile(cache, limb, limb.name(), preset);
             classic.put(limb, normal);
-            slim.put(limb, narrow.equals(preset) ? normal : compile(pack, limb, "SLIM_" + limb, narrow, white, translucent));
+            slim.put(limb, narrow.equals(preset) ? normal : compile(cache, limb, "SLIM_" + limb, narrow));
         }
     }
 
@@ -58,7 +59,61 @@ public final class Skins {
         int base
     ) {}
 
-    private Part compile(Pack pack, PlayerLimb limb, String name, SkinPreset preset, String white, String translucent) {
+    // Source UVs and overlay CMD indices belong to the limb, not to the shared model.
+    private record Pixel(
+        String face,
+        double x,
+        double y,
+        double z,
+        double endX,
+        double endY,
+        double endZ
+    ) {
+        JsonObject element(int index) {
+            return object(
+                "from", List.of(x, y, z),
+                "to", List.of(endX, endY, endZ),
+                "faces", object(face, object("uv", List.of(0, 0, 16, 16), "texture", "#0", "tintindex", index))
+            );
+        }
+    }
+
+    private record Overlay(String opaque, String translucent) {}
+
+    private static final class Models {
+        private final Pack pack;
+        private final JsonObject white;
+        private final JsonObject translucent;
+        private final Map<List<Pixel>, JsonObject> bases = new HashMap<>();
+        private final Map<Pixel, Overlay> overlays = new HashMap<>();
+
+        private Models(Pack pack, boolean binary) {
+            this.pack = pack;
+            var opaque = pixel(pack, 0xFFFFFFFF);
+            white = object("0", opaque, "particle", opaque);
+            var half = binary ? opaque : pixel(pack, 0x80FFFFFF);
+            translucent = binary ? white : object("0", half, "particle", half);
+        }
+
+        private JsonObject base(List<Pixel> pixels) {
+            var elements = new JsonArray(pixels.size());
+            var tints = new JsonArray(pixels.size());
+            for (int i = 0; i < pixels.size(); i++) {
+                elements.add(pixels.get(i).element(i));
+                tints.add(tint(i));
+            }
+            return reference(pack.model(elements, white, List.of()), tints);
+        }
+
+        private Overlay overlay(Pixel pixel) {
+            var elements = new JsonArray(1);
+            elements.add(pixel.element(0));
+            var id = pack.model(elements, white, List.of());
+            return new Overlay(id, translucent == white ? id : pack.model(elements, translucent, List.of()));
+        }
+    }
+
+    private Part compile(Models cache, PlayerLimb limb, String name, SkinPreset preset) {
         boolean head = limb == PlayerLimb.HEAD;
         boolean torso = limb.layer() == SkinLayer.JACKET;
         int width = preset.width();
@@ -73,8 +128,7 @@ public final class Skins {
             double y = height * 0.9375 / 2 + inflate;
             double z = depth * 0.9375 / 2 + inflate;
             double top = 8 + (head || torso ? height * 0.9375 : 0) + inflate;
-            var elements = new JsonArray();
-            var tints = new JsonArray();
+            var surface = new ArrayList<Pixel>();
             for (var entry : preset.faces(layer != 0).entrySet()) {
                 var face = entry.getKey();
                 var faceName = face.name().toLowerCase(Locale.ROOT);
@@ -104,36 +158,40 @@ public final class Skins {
                             case WEST -> 8 - z + u * dz;
                             default -> 8 + z - (v + 1) * dz;
                         };
-                        var element = object(
-                            "from", List.of(left, bottom, near),
-                            "to", List.of(left + (side ? 0 : dx), bottom + (cap ? 0 : dy), near + (side || cap ? dz : 0)),
-                            "faces", object(faceName, object("uv", List.of(0, 0, 16, 16), "texture", "#0", "tintindex", layer == 0 ? index : 0))
+                        var pixel = new Pixel(
+                            faceName,
+                            left,
+                            bottom,
+                            near,
+                            left + (side ? 0 : dx),
+                            bottom + (cap ? 0 : dy),
+                            near + (side || cap ? dz : 0)
                         );
                         if (layer == 0) {
-                            elements.add(element);
-                            tints.add(tint(index));
+                            surface.add(pixel);
                         } else {
-                            var single = new JsonArray();
-                            single.add(element);
-                            var opaque = pack.model(single, white, index);
-                            models.add(binary
-                                ? object("type", "minecraft:condition", "property", "minecraft:custom_model_data",
-                                "index", index - base, "on_true", opaque, "on_false", empty())
-                                : object("type", "minecraft:range_dispatch", "property", "minecraft:custom_model_data",
-                                "index", index - base, "fallback", empty(), "entries", List.of(
-                                    object("threshold", 1, "model", pack.model(single, translucent, index)),
-                                    object("threshold", 2, "model", opaque)
-                                )));
+                            var overlay = cache.overlays.computeIfAbsent(pixel, cache::overlay);
+                            var opaque = reference(overlay.opaque, index);
+                            if (binary) {
+                                models.add(object("type", "minecraft:condition", "property", "minecraft:custom_model_data",
+                                    "index", index - base, "on_true", opaque, "on_false", empty()));
+                            } else {
+                                var entries = new JsonArray(2);
+                                entries.add(object("threshold", 1, "model", reference(overlay.translucent, index)));
+                                entries.add(object("threshold", 2, "model", opaque));
+                                models.add(object("type", "minecraft:range_dispatch", "property", "minecraft:custom_model_data",
+                                    "index", index - base, "fallback", empty(), "entries", entries));
+                            }
                         }
                     }
                 }
             }
             if (layer == 0) {
                 base = pixels.size();
-                models.add(pack.model(elements, object("0", white, "particle", white), tints));
+                models.add(cache.bases.computeIfAbsent(surface, cache::base));
             }
         }
-        var key = pack.item("skin/" + name.toLowerCase(Locale.ROOT), composite(models));
+        var key = cache.pack.item("skin/" + name.toLowerCase(Locale.ROOT), composite(models));
         return new Part(key, pixels.stream().mapToInt(Integer::intValue).toArray(), base);
     }
 
@@ -149,19 +207,20 @@ public final class Skins {
         }
         var result = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
         (type == SkinType.SLIM ? slim : classic).forEach((limb, part) -> {
-            var colors = new ArrayList<Integer>(part.pixels.length);
-            var flags = new ArrayList<Boolean>();
-            var floats = new ArrayList<Float>();
+            var colors = new Integer[part.pixels.length];
+            int count = colors.length - part.base;
+            var flags = new Boolean[binary ? count : 0];
+            var floats = new Float[binary ? 0 : count];
             boolean visible = enabled.contains(limb.layer());
             for (int i = 0; i < part.pixels.length; i++) {
                 int argb = pixels[part.pixels[i]];
-                colors.add(argb & 0xFFFFFF);
+                colors[i] = argb & 0xFFFFFF;
                 if (i < part.base) continue;
                 int alpha = visible ? argb >>> 24 : 0;
-                if (binary) flags.add(alpha > 0);
-                else floats.add(ALPHA.get(Math.round(alpha / 255f * 2)));
+                if (binary) flags[i - part.base] = alpha > 0;
+                else floats[i - part.base] = ALPHA.get(Math.round(alpha / 255f * 2));
             }
-            result.put(limb, new ModelData(part.key, List.of(), colors, floats, flags));
+            result.put(limb, new ModelData(part.key, List.of(), List.of(colors), List.of(floats), List.of(flags)));
         });
         return new CompiledParts(result, Map.of());
     }
