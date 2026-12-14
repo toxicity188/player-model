@@ -4,3 +4,9 @@ DynamicUV (c) 2025 toxicity188, pixel mapping and alpha encoding.
 ArmorModel (c) 2025-2026 toxicity188, armor templates and palette algorithm.
 Viewel (c) 2026 toxicity188, MCTest launch and scenario conventions.
 The MIT permission and warranty terms in LICENSE apply to all of the above.
+
+The blockbench-use, blockbench-mcp-overview, blockbench-modeling and
+blockbench-texturing skills in .agents/skills are from Jason J. Gardner's
+Blockbench MCP Sample Project, revision e9c29a93e54bdd9aaa8a308196dfd4147e47d88c.
+https://github.com/jasonjgardner/blockbench-mcp-project
+See .agents/skills/blockbench-mcp-project-LICENSE.txt for the Apache License 2.0.

@@ -6,6 +6,7 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0020 Check Blockbench Desktop MCP connectivity and install repository-scoped Generic Model authoring skills for PlayerModel. (fixed)
 - [DONE] #0019 Bundled skin.json and ten armor presets need classpath lookups after relocation. Replace with typed Java presets and verify identical compiled pack, CMD and shaded runtime. (fixed)
 - [DONE] #0018 MCTest 26.4 renders the same XYZ and FIXED crest with different RGB samples in the head region. Check silhouette and per-face lighting against client conventions. (fixed)
 - [DONE] #0017 Baseline 1.21.4 Blockbench free rotations only share identical fixed angles. Optimize per-limb display groups using BetterModel quaternion covers and verify final geometry. (fixed)
@@ -15,8 +16,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0013 Javadoc PlayerLimb link failed after import cleanup and internal Blockbench records lack component descriptions. (fixed)
 - [DONE] #0012 Gson record binding accepts explicit null as an absent vanilla layer, dyeable or color field. malformedLayersRetainSourceContext fails. (fixed)
 - [DONE] #0011 IDEA baseline flags nullable equipment and test lookups, duplicate template path, skin condition and tracker lifecycle. (fixed)
-- [DONE] #0010 IDEA reports Java files outside content roots during baseline inspection. Verify linked Gradle modules and inspection project path. (fixed)
-- ...and 9 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 10 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
