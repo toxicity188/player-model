@@ -2,9 +2,9 @@
 
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
-![PlayerModel and BetterModel with the same skin](verification/evidence/reference-front.png)
+![Aegis, Ranger and Arcanist in the Minecraft gallery](verification/evidence/rpg/rpg-front.png)
 
-The left figure uses manual displays. The right figure uses BetterModel's own `steve` renderer with the same image. See the [Korean verification report](verification/REPORT.md) for the tested versions, source revisions, evidence and remaining gaps.
+Open the [editable equipment](test-plugin/src/main/resources/assets/rpg/equipment) in Blockbench. The test plugin uses manual displays for the gallery and BetterModel's `steve` rig for motion checks. See the [Korean verification report](verification/REPORT.md) for the tested versions, source revisions, evidence and remaining gaps.
 
 ## Build and consume
 

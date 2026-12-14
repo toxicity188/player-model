@@ -10,7 +10,6 @@ plugins {
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 tasks.processResources {
-    from(rootProject.file("examples/assets/example/equipment/knight.bbmodel"))
     from(rootProject.file("verification/mctest/rotations.bbmodel"))
 }
 
@@ -24,6 +23,14 @@ dependencies {
     }
     compileOnly(libs.paper)
     compileOnly(libs.bettermodel)
+    testImplementation(platform(libs.junit))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly(libs.joml)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.shadowJar {

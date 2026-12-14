@@ -6,6 +6,7 @@ import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.Wing;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
@@ -35,6 +36,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -44,6 +46,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -60,6 +63,9 @@ import javax.imageio.ImageIO;
  * Disposable loopback-only Paper gallery.
  */
 public final class GalleryPlugin extends JavaPlugin implements Listener {
+    private static final List<String> RPG = List.of("aegis", "ranger", "arcanist");
+    private static final ResourceKey DUSK = ResourceKey.parse("rpg:dusk");
+    private static final ResourceKey FILIGREE = ResourceKey.parse("rpg:filigree");
     private final List<Entity> displays = new ArrayList<>();
     private final Set<UUID> ready = new HashSet<>();
     private final UUID packId = UUID.fromString("a6b7ebbd-4485-4130-9291-142298fd7b79");
@@ -69,6 +75,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private CompiledParts classic;
     private CompiledParts slim;
     private CompiledParts bare;
+    private CompiledParts steve;
+    private CompiledParts alex;
     private byte[] hash;
     private Runnable closeReference = () -> {};
     private String current = "gallery";
@@ -81,31 +89,33 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             var local = cache.resolve(version + ".jar");
             var assets = Files.exists(local) ? VanillaAssets.fromJar(version, local) : VanillaAssets.download(version, cache);
             var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(assets);
-            try (var input = Objects.requireNonNull(getResource("knight.bbmodel"))) {
-                var data = input.readAllBytes();
-                builder.equipment(ResourceKey.parse("example:knight"), data);
-                builder.equipment(ResourceKey.parse("second:knight"), data);
-            }
             try (var input = Objects.requireNonNull(getResource("rotations.bbmodel"))) {
                 var data = input.readAllBytes();
                 var crest = ResourceKey.parse("example:crest");
                 builder.equipment(crest, data);
                 baseline = PlayerModel.builder().namespace("baseline").targetVersion("1.21.4").equipment(crest, data).build();
             }
-            var knight = ResourceKey.parse("example:knight");
-            var jade = ResourceKey.parse("example:jade");
-            var border = ResourceKey.parse("example:border");
-            var texture = pattern(false);
-            var trim = pattern(true);
-            for (var slot : EquipmentSlot.values()) {
-                builder.texture(knight, slot, jade, 0, texture);
-                builder.trimTexture(knight, slot, border, 0, trim);
+            for (var name : RPG) {
+                var key = ResourceKey.of("rpg", name);
+                var path = "assets/rpg/equipment/" + name;
+                builder.equipment(key, resource(path + ".bbmodel"));
+                var dusk = resource(path + "_dusk.png");
+                var filigree = resource(path + "_trim.png");
+                for (var slot : EquipmentSlot.values()) {
+                    builder.texture(key, slot, DUSK, 0, dusk);
+                    builder.trimTexture(key, slot, FILIGREE, 0, filigree);
+                }
             }
             model = builder.build();
-            var skin = fixture();
+            var skin = ImageIO.read(new ByteArrayInputStream(resource("classic.png")));
             classic = model.skin(skin, SkinType.CLASSIC);
-            slim = model.skin(skin, SkinType.SLIM);
-            bare = model.skin(skin, SkinType.CLASSIC, Set.of());
+            slim = model.skin(ImageIO.read(new ByteArrayInputStream(resource("slim.png"))), SkinType.SLIM);
+            try (var jar = new ZipFile(local.toFile())) {
+                var wide = playerSkin(jar, "wide/steve");
+                steve = model.skin(wide, SkinType.CLASSIC);
+                bare = model.skin(wide, SkinType.CLASSIC, Set.of());
+                alex = model.skin(playerSkin(jar, "slim/alex"), SkinType.SLIM);
+            }
             host = HttpServer.create(new InetSocketAddress("127.0.0.1", 25585), 0);
             var skinBytes = new ByteArrayOutputStream();
             ImageIO.write(skin, "png", skinBytes);
@@ -124,21 +134,17 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private static byte[] pattern(boolean overlay) throws IOException {
-        var image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 16; y++) {
-            for (int x = 0; x < 16; x++) {
-                int edge = Math.min(Math.min(x, 15 - x), Math.min(y, 15 - y));
-                if (overlay) {
-                    if (edge < 2) image.setRGB(x, y, edge == 0 ? 0xFF606060 : 0xFFE0E0E0);
-                } else {
-                    image.setRGB(x, y, (x + y) % 4 == 0 ? 0xFF138879 : 0xFF095459);
-                }
-            }
+    private byte[] resource(String path) throws IOException {
+        try (var input = Objects.requireNonNull(getResource(path), path)) {
+            return input.readAllBytes();
         }
-        var output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
-        return output.toByteArray();
+    }
+
+    private static BufferedImage playerSkin(ZipFile jar, String name) throws IOException {
+        var path = "assets/minecraft/textures/entity/player/" + name + ".png";
+        try (var input = jar.getInputStream(Objects.requireNonNull(jar.getEntry(path), path))) {
+            return ImageIO.read(input);
+        }
     }
 
     private void publishPack() throws IOException, NoSuchAlgorithmException {
@@ -224,8 +230,11 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             return;
         }
         if (action.equals("pose") && args.length > 1) action = args[1];
-        if (!Set.of(
+        if (!rpgScene(action) && !Set.of(
             "gallery",
+            "rpg",
+            "overlays",
+            "skins",
             "reference",
             "vanilla",
             "elytra",
@@ -238,20 +247,12 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             "materials2",
             "dye",
             "trim",
-            "custom",
             "native",
             "wings",
             "folded",
             "spread",
-            "knight",
-            "knight_joint",
-            "knight_control",
-            "knight_jade",
-            "knight_gold",
-            "knight_redstone",
             "rotation_fixed",
             "rotation_xyz",
-            "second",
             "red",
             "blue",
             "leather",
@@ -288,12 +289,13 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         camera(player, "front");
         var base = new Location(world, 0, 100, 0);
         var scenes = switch (action) {
-            case "gallery" -> List.of("classic", "slim", "bare");
+            case "gallery", "rpg" -> RPG;
+            case "skins" -> List.of("classic", "slim", "steve", "alex");
+            case "overlays" -> List.of("steve", "bare");
             case "materials" -> List.of("iron", "diamond", "netherite", "gold");
             case "materials2" -> List.of("copper", "chainmail", "leather", "turtle_scute");
             case "dye" -> List.of("leather", "red", "blue");
             case "trim" -> List.of("sentry", "spire", "glint");
-            case "custom" -> List.of("knight", "second", "joint");
             case "wings" -> List.of("folded", "spread");
             case "native" -> List.of("pumpkin", "skull", "glint");
             case "reference" -> List.of("classic", "bettermodel");
@@ -301,19 +303,46 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             case "elytra" -> List.of("folded", "native_wings");
             default -> List.of(action);
         };
-        for (int i = 0; i < scenes.size(); i++) {
-            var location = base.clone().add((2 * i + 1 - scenes.size()) * (action.equals("wings") ? 1.25 : 0.68), 0, 0);
-            show(player, location, scenes.get(i));
+        if (action.endsWith("_slots")) {
+            var name = action.substring(0, action.indexOf('_'));
+            int index = 0;
+            for (var slot : EquipmentSlot.values()) {
+                armor(base.clone().add((index++ - 1.5) * 1.45, 0, 0), name, slot);
+            }
+        } else if (motion(action)) {
+            if (!Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
+                player.sendMessage("BetterModel unavailable");
+                return;
+            }
+            var asset = ResourceKey.of("rpg", action.substring(0, action.indexOf('_')));
+            var equipment = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
+            for (var slot : EquipmentSlot.values()) {
+                var data = EquipmentData.builder().asset(asset).slot(slot).build();
+                model.equipment(data).parts().forEach((limb, part) -> {
+                    if (equipment.put(limb, part) != null) throw new IllegalStateException("Duplicate limb " + limb);
+                });
+            }
+            closeReference = Reference.animate(player, base, action, steve, equipment, getLogger());
+            getLogger().info("Gallery tracker " + current + " pairs " + equipment.size());
+            return;
+        } else {
+            for (int i = 0; i < scenes.size(); i++) {
+                var location = base.clone().add((2 * i + 1 - scenes.size()) * (action.equals("wings") ? 1.25 : 0.68), 0, 0);
+                show(player, location, scenes.get(i));
+            }
         }
         getLogger().info("Gallery scene " + current + " displays " + displays.size());
     }
 
     private void camera(Player player, String view) {
-        double distance = current.startsWith("materials") || current.equals("wings") ? 2.65 : 2.12;
+        boolean wide = current.startsWith("materials") || current.equals("wings")
+            || current.endsWith("_slots") || current.equals("skins");
+        double distance = wide ? 2.65 : 2.12;
         if (view.equals("close")) distance = 1.65;
         int yaw = switch (view) {
             case "back" -> 0;
             case "side" -> 90;
+            case "angle" -> 150;
             default -> 180;
         };
         double angle = Math.toRadians(yaw);
@@ -327,7 +356,40 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         ));
     }
 
+    private static boolean rpgScene(String scene) {
+        var parts = scene.split("_", 2);
+        return RPG.contains(parts[0]) && (parts.length == 1 || motion(scene)
+            || Set.of("joint", "slots", "slim", "dusk", "dye", "trim", "glint", "default").contains(parts[1]));
+    }
+
+    private static boolean motion(String scene) {
+        return scene.endsWith("_roll") || scene.endsWith("_twist")
+            || scene.endsWith("_salute") || scene.endsWith("_stride");
+    }
+
+    private void armor(Location base, String scene, EquipmentSlot only) {
+        var parts = scene.split("_", 2);
+        var asset = ResourceKey.of("rpg", parts[0]);
+        var mode = parts.length == 1 ? "default" : parts[1];
+        boolean bent = mode.equals("joint");
+        render(base, mode.equals("slim") ? alex : steve, bent, false);
+        for (var slot : EquipmentSlot.values()) {
+            if (only != null && only != slot) continue;
+            var data = EquipmentData.builder().asset(asset).slot(slot);
+            switch (mode) {
+                case "dusk" -> data.texture(DUSK);
+                case "dye" -> data.color(0xFF3761);
+                case "trim" -> data.trim(FILIGREE, ResourceKey.parse("diamond"));
+            }
+            render(base, model.equipment(data.build()), bent, mode.equals("glint") && slot == EquipmentSlot.CHEST);
+        }
+    }
+
     private void show(Player player, Location base, String scene) {
+        if (rpgScene(scene)) {
+            armor(base, scene, null);
+            return;
+        }
         if (scene.startsWith("native_")) {
             displays.add(base.getWorld().spawn(base, Mannequin.class, mannequin -> {
                 mannequin.setPersistent(false);
@@ -351,8 +413,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             else player.sendMessage("BetterModel unavailable");
             return;
         }
-        var skin = scene.equals("bare") ? bare : scene.equals("slim") ? slim : classic;
-        boolean bent = scene.equals("joint") || scene.equals("knight_joint");
+        var skin = switch (scene) {
+            case "bare" -> bare;
+            case "slim" -> slim;
+            case "alex" -> alex;
+            case "classic", "rotation_fixed", "rotation_xyz" -> classic;
+            default -> steve;
+        };
+        boolean bent = scene.equals("joint");
         render(base, skin, bent, false);
         if (scene.equals("rotation_fixed") || scene.equals("rotation_xyz")) {
             var source = scene.equals("rotation_fixed") ? baseline : model;
@@ -361,7 +429,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             render(base, source.equipment(crest), false, false);
             return;
         }
-        if (Set.of("classic", "slim", "bare", "joint", "empty").contains(scene)) return;
+        if (Set.of("classic", "slim", "bare", "steve", "alex", "joint", "empty").contains(scene)) return;
         if (scene.equals("pumpkin") || scene.equals("skull")) {
             boolean skull = scene.equals("skull");
             display(
@@ -389,8 +457,6 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
         var asset = switch (scene) {
             case "red", "blue" -> "leather";
-            case "knight", "knight_joint", "knight_jade", "knight_gold", "knight_redstone" -> "example:knight";
-            case "second", "knight_control" -> "second:knight";
             case "sentry", "glint" -> "netherite";
             case "spire" -> "diamond";
             default -> scene;
@@ -399,15 +465,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             if (scene.equals("turtle_scute") && slot != EquipmentSlot.HEAD) continue;
             var data = EquipmentData.builder().asset(ResourceKey.parse(asset)).slot(slot);
             switch (scene) {
-                case "red", "knight", "knight_control", "knight_joint" -> data.color(0xE62735);
-                case "knight_jade", "knight_gold", "knight_redstone" -> {
-                    data.color(0xE62735).texture(ResourceKey.parse("example:jade"));
-                    if (!scene.equals("knight_jade")) {
-                        var palette = scene.equals("knight_gold") ? "gold" : "redstone";
-                        data.trim(ResourceKey.parse("example:border"), ResourceKey.parse(palette));
-                    }
-                }
-                case "blue", "second" -> data.color(0x2868ED);
+                case "red" -> data.color(0xE62735);
+                case "blue" -> data.color(0x2868ED);
                 case "sentry", "glint" -> data.trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"));
                 case "spire" -> data.trim(ResourceKey.parse("spire"), ResourceKey.parse("redstone"));
             }
@@ -423,7 +482,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private static ItemStack item(ModelData data, boolean glint) {
+    static ItemStack item(ModelData data, boolean glint) {
         var item = new ItemStack(Material.PAPER);
         item.editMeta(meta -> {
             meta.setItemModel(NamespacedKey.fromString(data.itemModel().toString()));
@@ -455,29 +514,6 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             display.setItemDisplayTransform(context);
             display.setTransformation(new Transformation(new Vector3f(), rotation, new Vector3f(scale), new Quaternionf()));
         }));
-    }
-
-    private static BufferedImage fixture() {
-        var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 64; y++) {
-            for (int x = 0; x < 64; x++) {
-                image.setRGB(x, y, pixel(x, y));
-            }
-        }
-        return image;
-    }
-
-    private static int pixel(int x, int y) {
-        if (y < 16 ? x >= 32 : y >= 32 && (y < 48 || x < 16 || x >= 48)) {
-            return y % 6 == 3 ? 0xFFF5BE43 : x % 8 == 0 ? 0x80FFFFFF : 0;
-        }
-        if (y < 10) return 0xFF53301E;
-        if (y == 12 && (x == 9 || x == 14)) return 0xFF131325;
-        if (x == 11 && y == 14) return 0xFF952E43;
-        if (y < 16) return 0xFFE9A875;
-        int color = y < 32 ? (x < 16 ? 0xFF334589 : x < 40 ? 0xFF218E99 : 0xFFCD5038)
-            : x < 32 ? 0xFF433269 : 0xFF398963;
-        return (x + y) % 7 == 0 ? color ^ 0x171717 : color;
     }
 
     private void clear() {

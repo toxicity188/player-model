@@ -43,7 +43,7 @@ async function step(input) {
     }
 }
 
-async function gallery() {
+async function gallery(mode) {
     const log = new URL("../../test-plugin/run/logs/latest.log", import.meta.url);
     const offset = (await readFile(log, "utf8")).length;
     const status = await step("status");
@@ -68,7 +68,7 @@ async function gallery() {
     }
     if ((await step("status")).overlay) throw Error("Loading overlay still visible");
     await wait(1800);
-    const shots = {
+    const shots = mode !== "capture" ? {} : {
         gallery: ["front", "back"],
         classic: ["front", "side", "back", "close"],
         slim: ["front", "side"],
@@ -78,13 +78,6 @@ async function gallery() {
         vanilla: ["front", "back"],
         dye: ["front"],
         trim: ["front", "back"],
-        custom: ["front", "back", "close"],
-        knight: ["front", "side", "back"],
-        knight_control: ["front"],
-        knight_jade: ["front"],
-        knight_gold: ["front", "back"],
-        knight_redstone: ["front"],
-        knight_joint: ["front", "side", "back"],
         rotation_xyz: ["front", "side"],
         rotation_fixed: ["front", "side"],
         joint: ["front", "side"],
@@ -97,11 +90,39 @@ async function gallery() {
         sentry: ["front"],
         empty: ["front"]
     };
-    for (const [scene, views] of Object.entries(shots)) {
+    shots.skins = ["front", "back"];
+    shots.overlays = ["front", "back"];
+    shots.rpg = ["front", "back"];
+    for (const name of ["aegis", "ranger", "arcanist"]) {
+        for (const animation of ["twist", "salute", "stride", "roll"]) {
+            const start = (await events()).length;
+            const scene = name + "_" + animation;
+            await step(scene);
+            await step("camera angle");
+            for (let frame = 0; frame < 9; frame++) {
+                await wait(440);
+                await step("shot=" + scene + "-" + frame);
+            }
+            const result = (await events()).slice(start).match(/Gallery (\w+) moved (\d+) max error (\S+)/);
+            if (result?.[1] !== scene || Number(result[2]) !== 12 || !(Number(result[3]) < 0.0001)) {
+                throw Error(scene + " failed: " + (result?.[0] ?? "missing motion samples"));
+            }
+            console.log(result[0]);
+        }
+        shots[name] = ["front", "angle", "side", "back", "close"];
+        shots[name + "_joint"] = ["front", "angle", "side", "back"];
+        for (const mode of ["slots", "slim", "dusk", "default", "dye", "trim", "glint"]) {
+            shots[name + "_" + mode] = ["front"];
+        }
+    }
+    for (const [scene, views] of Object.entries(mode === "motion" ? {} : shots)) {
         await step(scene);
         if (!(await events()).includes("Gallery scene " + scene + " displays")) throw Error("Missing scene " + scene);
-        if (scene.startsWith("knight") && !(await events()).includes("Gallery scene " + scene + " displays 24")) {
-            throw Error("Expected 12 skin and 12 equipment displays for " + scene);
+        if (/^(aegis|ranger|arcanist|rpg)(_|$)/.test(scene)) {
+            const count = scene === "rpg" ? 72 : scene.endsWith("_slots") ? 60 : 24;
+            if (!(await events()).split(/\r?\n/).some(line => line.endsWith("Gallery scene " + scene + " displays " + count))) {
+                throw Error("Expected " + count + " displays for " + scene);
+            }
         }
         for (const view of views) {
             if (view !== "front") await step("camera " + view);
@@ -118,8 +139,8 @@ async function gallery() {
 
 try {
     for (const arg of process.argv.slice(2)) {
-        if (arg === "capture") {
-            await gallery();
+        if (["capture", "rpg-capture", "motion"].includes(arg)) {
+            await gallery(arg);
             continue;
         }
         const result = await step(arg);

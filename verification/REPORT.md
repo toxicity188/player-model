@@ -2,7 +2,66 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
-## 아머 컴파일러 통합
+## RPG 아머와 BetterModel 동작 검증
+
+![Minecraft에서 왼쪽부터 중갑 기사, 레인저, 배틀메이지](evidence/rpg/rpg-front.png)
+
+최종 MCTest 실행에서 **정적 50장면과 동작 12장면**을 촬영했다. PNG 196장 중 108장은 실제 애니메이션 재생 중에 찍었다. [대표 증거](evidence/rpg)에는 클라이언트 원본 27장과 Blockbench 프리뷰 3장을 남겼다. [후면](evidence/rpg/rpg-back.png)에서는 카메라 방향 때문에 전시 순서가 반대다.
+
+### 제작과 원본 대조
+
+| 장비와 편집 파일 | 레퍼런스 | Blockbench | Minecraft | 확인한 특징 |
+| --- | --- | --- | --- | --- |
+| [중갑 기사](../test-plugin/src/main/resources/assets/rpg/equipment/aegis.bbmodel) · 106개 큐브 | [1](../reference-armor-image/1.png) | [장비만](evidence/rpg/aegis-blockbench.png) | [근접](evidence/rpg/aegis-close.png) | 투구의 세로 격자, 푸른 갈기와 앞치마, 세 겹 견갑과 흉갑 |
+| [레인저](../test-plugin/src/main/resources/assets/rpg/equipment/ranger.bbmodel) · 101개 큐브 | [2](../reference-armor-image/2.png) | [장비만](evidence/rpg/ranger-blockbench.png) | [Slim](evidence/rpg/ranger_slim-front.png) · [측면](evidence/rpg/ranger-side.png) | 녹색 후드, 한쪽 가죽 견갑, 대각선 끈, 버클과 주머니 |
+| [배틀메이지](../test-plugin/src/main/resources/assets/rpg/equipment/arcanist.bbmodel) · 98개 큐브 | [3](../reference-armor-image/3.png) | [장비만](evidence/rpg/arcanist-blockbench.png) | [근접](evidence/rpg/arcanist-close.png) | 보라색 겹로브, 금색 단, 앞뒤 룬, 이마와 허리 보석 |
+
+Blockbench Desktop 5.2.4와 MCP 1.10.1을 사용했다. MCP에 노출된 도구 중 일괄 편집과 파일 내보내기를 지원하는 `risky_eval`에서 Blockbench의 그룹, 큐브, 텍스처, Undo, 프리뷰와 프로젝트 코덱을 사용했다. Generic Model 5.0으로 저장했다. 세 파일 모두 몸과 피부를 제외했다. 실제 플레이어의 머리 폭과 12관절 피벗을 유지해 원화보다 머리가 크고 다리 간격이 좁다.
+
+각 파일에 256×256 PNG 두 장을 내장했다. 면의 가로와 세로에 모델 단위당 약 3픽셀을 배정하고, 얇은 면에는 최소 1픽셀을 배정했다. 예를 들어 기사 투구 앞면 8.92×8.44는 27×25픽셀이다. 금속 반사, 가죽 박음질과 룬은 픽셀로 그렸다. 실루엣을 바꾸는 장식은 별도 큐브다. [같은 폴더](../test-plugin/src/main/resources/assets/rpg/equipment)의 `*_dusk.png`와 `*_trim.png`는 각각 0번 바인딩의 교체 텍스처와 8단계 투명 마스크다. 1번 바인딩은 고정 장식이다.
+
+Blockbench Minecraft Skin 프로젝트의 Java Wide와 Slim 기본값은 색상별 UV 템플릿이었다. [스킨 비교](evidence/rpg/skins-front.png)의 왼쪽 두 모델과 `classic`, `slim`에서 해당 원본을 쓴다. 착용 장면은 로컬 26.4 클라이언트의 Steve와 Alex를 쓴다. [외부 레이어 비교](evidence/rpg/overlays-front.png)는 같은 Steve 스킨을 사용한다. 기존 인공 스킨과 예제 기사 전시를 제거했다. 라이브러리의 회귀 테스트와 아래 과거 실행 기록은 유지했다.
+
+### 가슴 태그와 애니메이션
+
+[BetterModel 3.8.0 원본](https://github.com/toxicity188/BetterModel/blob/af59125f8f9f49b734562deda1418b6adc7b9212/core/src/main/resources/steve.bbmodel)의 Git blob과 서버의 `players/steve.bbmodel`이 모두 `3dc22ee5bd3f99a5b7f72f8e1946c5d7dfc4edad`였다. [검증용 리그](../test-plugin/src/main/resources/gallery_rig.bbmodel)는 같은 계층과 피벗에 Blockbench Wide 템플릿과 6초짜리 동작 3개를 넣은 편집용 사본이다. 1.25초부터 2.75초까지 주요 자세를 유지한다. 원본 `roll`은 0.16배속으로 재생한다.
+
+[전시 플러그인](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java)은 `PlayerModel.builder()`, `equipment`, `texture`, `trimTexture`로 한 번 컴파일한다. [연동 코드](../test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/Reference.java)는 BetterModel의 실제 `steve` 계층을 복사하고 `BoneTag.REGISTRY`로 대응 태그와 피벗을 검사한다. `phip_hip` 아래 `pw_waist`, 그 아래 `pc_chest`가 있다. 가슴의 피벗은 (0, 18.75, 0)이다. 머리와 두 팔은 가슴을 따라간다. 장비 파일의 슬롯 그룹은 애니메이션 계층을 대신하지 않는다.
+
+각 피벗의 자식으로 스킨과 장비를 하나씩 추가했다. `ModelImporter.BBMODEL`로 읽은 동작을 한 `DummyTracker`에서 재생한다. 최초 구현은 스킨을 부모에, 장비를 자식에 놓았다. 로컬 회전 적용 방식이 달라 `worldPosition` 비교에서 최대 1.2201983블록 차이가 나왔다. 이 값은 화면에서 관측한 이탈 거리가 아니다. 두 레이어를 같은 깊이로 옮긴 뒤 90틱 동안 각 피벗의 회전 변화와 두 레이어의 원점 및 X·Y 방향 0.25블록 지점을 대조했다.
+
+| 장비 | 상체 비틀기 | 팔 올리기 | 무릎 굽히기 | 원본 구르기 |
+| --- | --- | --- | --- | --- |
+| 중갑 기사 | [통과](evidence/rpg/aegis_twist-1.png) | [통과](evidence/rpg/aegis_salute-2.png) | [통과](evidence/rpg/aegis_stride-2.png) | [통과](evidence/rpg/aegis_roll-3.png) |
+| 레인저 | [통과](evidence/rpg/ranger_twist-1.png) | [통과](evidence/rpg/ranger_salute-2.png) | [통과](evidence/rpg/ranger_stride-2.png) | [통과](evidence/rpg/ranger_roll-3.png) |
+| 배틀메이지 | [통과](evidence/rpg/arcanist_twist-1.png) | [통과](evidence/rpg/arcanist_salute-2.png) | [통과](evidence/rpg/arcanist_stride-2.png) | [통과](evidence/rpg/arcanist_roll-3.png) |
+
+12장면 각각에서 12개 피벗의 회전이 바뀌었다. 서버에서 측정한 레이어 간 최대 차이는 모두 0.0블록이었다. 허용 기준은 0.0001블록 미만이다. 동작마다 클라이언트에서 9장을 촬영해 실제 장비가 몸을 따라가는지도 확인했다.
+
+### 발견한 문제와 재검증
+
+* **모델 저작** — 기사 목도리 중앙과 턱 아래 틈을 줄이고 [팔을 굽힐 때](evidence/rpg/aegis_joint-angle.png) 노출되던 장갑 안쪽을 넓혔다. 부츠 부모를 먼저 만들어 좌우 정강이가 `boots` 아래에 들어가게 했다.
+* **본 배정** — 세 파일 모두 `pc_chest`가 있었다. 레인저 가죽끈과 메이지 등판이 허리에만 붙어 있어 가슴과 허리 경계에서 분리했다. 다리를 올리자 안쪽 바지가 보이고 중앙 천이 허벅지를 가로질렀다. 다리 안쪽을 덮고, 기사의 앞치마와 메이지 로브를 골반과 양쪽 허벅지로 나눴다. 같은 `stride` 구도에서 세 장비의 바지 노출이 사라졌다.
+* **슬롯과 재질** — [독립 착용](evidence/rpg/ranger_slots-front.png)은 HEAD 1개, CHEST 6개, LEGS 3개, FEET 2개 관절로 구성된다. [교체](evidence/rpg/aegis_dusk-front.png), [염색](evidence/rpg/ranger_dye-front.png), [다이아몬드 트림](evidence/rpg/arcanist_trim-front.png), [가슴 슬롯 glint](evidence/rpg/aegis_glint-front.png)를 따로 확인했다. 기본 장비, 교체, 기본 복원 순서로 렌더링했다. 정면 PNG에서 (480, 140)부터 320×470픽셀을 비교했다. 복원 후 원래 장면과 다른 픽셀은 세 장비 모두 0개였다. 등록하지 않은 키를 요청하는 경우는 API 오류로 유지한다.
+* **한계** — 정면·후면·측면·근접·사선과 고정 90도 자세에서 지속적인 표면 깜빡임이나 분리된 본은 관찰되지 않았다. 깊게 구르면 단단한 견갑과 옷자락이 몸통과 겹칠 수 있다. 측정값은 본의 일치를 나타내며 모든 프레임의 표면 충돌을 보장하지 않는다. 천 시뮬레이션은 없다. 실제 연동은 테스트 플러그인에만 있다. BetterModel 원본과 PlayerModel 컴파일러는 변경하지 않았다.
+
+### 재현과 실행 결과
+
+Paper 26.3 빌드 277, ViaVersion 5.13.0, BetterModel 3.8.0, Fabric 26.4, MCTest 26.4.0.1을 사용했다. 해상도 1280×720, GUI 배율 2, 시간 6000, 맑은 날씨로 고정했다. 팩 SHA-1은 `872f017ed0488c6fa5341d9552e6d099572bc1fd`였다. 성공한 팩 로드는 1회였다. 서버 오류와 리소스 참조 오류는 없었다. 오프라인 개발 클라이언트의 Realms 인증 경고는 로컬 접속에 영향을 주지 않았다.
+
+아래 명령을 사용했다. 서버와 클라이언트는 별도 터미널에서 실행한다. [MCTest 안내](mctest/README.md)에 초기 설정과 카메라 명령이 있다. 전체 실행 대신 `motion`으로 동작만, `rpg-capture`로 RPG 장면만 검사할 수 있다. 게임에서 `/playermodeltest pose ranger_twist`를 입력하면 다음 명령까지 반복 재생한다.
+
+```powershell
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --rerun-tasks --offline --no-configuration-cache
+node verification/consumer/verify.mjs
+.\gradlew.bat :test-plugin:runServer --no-configuration-cache --offline
+.\gradlew.bat -p verification/mctest runClient --offline --no-configuration-cache
+node verification/mctest/control.mjs connect key=f1 capture
+```
+
+최종 촬영은 HUD가 이미 숨겨져 있어 `key=f1`을 생략했다. 빌드와 Javadoc, 라이브러리 23개 및 [플러그인 1개](../test-plugin/src/test/java/io/github/toxicity188/playermodel/demo/GalleryArmorTest.java) 테스트가 통과했다. Java 21 일반·재배치 소비자에서 각각 1,608개 리소스를 확인했다. 1.21.4와 26.3은 로컬 JAR로 자동 검사했다. 해당 버전의 실제 클라이언트는 이번에 실행하지 않았다.
+
+## 이전 검증 기록 — 아머 컴파일러 통합
 
 기존 경로에서 `Vanilla.armor`와 `Blockbench`는 각각 모델과 틴트를 생성했다. 이제 두 공급자가 `Equipment.Compiler.define`에 슬롯별 `Geometry`와 `Texture` 레이어를 등록한다. `TrimTexture`는 각 텍스처 번호에 대응하는 알파 마스크를 담는다. 외부 등록까지 마친 뒤 `Equipment.Definition`이 관절과 날개에 같은 방식으로 모델, 선택기, CMD 인덱스를 할당한다. 런타임 `Equipment.lookup`은 팩을 수정하지 않는다. 기존 ArmorModel `cce06ff398a7d9e05f0f122d082050f148009d6e`의 음영 분리와 아래에 기록한 회전·스킨 기준을 유지했다.
 
