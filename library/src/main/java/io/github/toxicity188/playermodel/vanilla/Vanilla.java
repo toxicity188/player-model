@@ -5,10 +5,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
 import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.equipment.Geometry;
+import io.github.toxicity188.playermodel.equipment.Texture;
+import io.github.toxicity188.playermodel.equipment.TrimTexture;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.Wing;
-import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,28 +20,24 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 
-import static io.github.toxicity188.playermodel.pack.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.object;
 
 final class Vanilla {
     private static final String BODY = "humanoid";
     private static final String LEGS = "humanoid_leggings";
     private final Equipment.Compiler compiler;
-    private final Pack pack;
     private final Map<String, byte[]> files;
-    private final Map<String, Map<ResourceKey, Map<Integer, String>>> masks = new HashMap<>();
-    private final Map<String, JsonObject> trimModels = new HashMap<>();
+    private final Map<String, Map<ResourceKey, TrimTexture>> masks = new HashMap<>();
 
     Vanilla(Equipment.Compiler compiler, VanillaAssets source) {
         this.compiler = compiler;
-        pack = compiler.pack;
         files = source.read();
-        var basePath = pack.baseline ? "trims/color_palettes/trim_palette" : "palettes/trim_base";
+        var basePath = compiler.baseline() ? "trims/color_palettes/trim_palette" : "palettes/trim_base";
         var base = files.get("assets/minecraft/textures/" + basePath + ".png");
         var shades = base == null ? List.<Integer>of() : palette(Inputs.image(base));
-        var palettes = pack.baseline ? "trims/color_palettes/" : "palettes/trim/";
+        var palettes = compiler.baseline() ? "trims/color_palettes/" : "palettes/trim/";
         for (var kind : List.of(BODY, LEGS)) masks.put(kind, new TreeMap<>());
         var definitions = new TreeMap<ResourceKey, Layers>();
         files.forEach((path, data) -> {
@@ -55,8 +53,8 @@ final class Vanilla {
                     for (var kind : masks.keySet()) {
                         var prefix = "textures/trims/entity/" + kind + "/";
                         if (!name.startsWith(prefix)) continue;
-                        var mask = split(Inputs.image(data), shades);
-                        if (!mask.isEmpty()) masks.get(kind).put(key(parts[1], name, prefix, ".png"), mask);
+                        var mask = TrimTexture.split(Inputs.image(data), shades);
+                        if (!mask.masks().isEmpty()) masks.get(kind).put(key(parts[1], name, prefix, ".png"), mask);
                     }
                 }
             } catch (RuntimeException e) {
@@ -98,40 +96,11 @@ final class Vanilla {
         return ResourceKey.of(namespace, path.substring(prefix.length(), path.length() - suffix.length()));
     }
 
-    private static int rgb(BufferedImage image, int x, int y) {
-        if (image.getColorModel().getNumColorComponents() == 1) {
-            return image.getRaster().getSample(x, y, 0) * 0x010101;
-        }
-        return image.getRGB(x, y) & 0xFFFFFF;
-    }
-
     static List<Integer> palette(BufferedImage image) {
         if (image.getWidth() != 8 || image.getHeight() != 1) throw new IllegalArgumentException("Expected an 8x1 palette");
         var colors = new ArrayList<Integer>(8);
-        for (int x = 0; x < 8; x++) colors.add(rgb(image, x, 0));
+        for (int x = 0; x < 8; x++) colors.add(TrimTexture.rgb(image, x, 0));
         return List.copyOf(colors);
-    }
-
-    private Map<Integer, String> split(BufferedImage image, List<Integer> shades) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        if (width > 512 || height > 512) throw new IllegalArgumentException("Oversized trim mask");
-        var images = new TreeMap<Integer, BufferedImage>();
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int alpha = image.getRGB(x, y) >>> 24;
-                if (alpha == 0) continue;
-                int color = rgb(image, x, y);
-                int shade = shades.isEmpty() ? 8 - ((color >> 16) + (color >> 8 & 255) + (color & 255)) / 96
-                    : shades.indexOf(color) + 1;
-                if (shade == 0) throw new IllegalArgumentException("Unmapped trim shade " + Integer.toHexString(color));
-                images.computeIfAbsent(shade, ignored -> new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB))
-                    .setRGB(x, y, alpha << 24 | 0xFFFFFF);
-            }
-        }
-        var result = new TreeMap<Integer, String>();
-        images.forEach((shade, mask) -> result.put(shade, pack.texture(Inputs.png(mask))));
-        return result;
     }
 
     private record Layers(
@@ -164,13 +133,8 @@ final class Vanilla {
 
     private record Dye(@SerializedName("color_when_undyed") @Nullable Integer color) {}
 
-    private record Layer(
-        String texture,
-        @Nullable Integer dye
-    ) {}
-
-    private List<Layer> layers(List<SourceLayer> layers, String type) {
-        var list = new ArrayList<Layer>();
+    private List<Texture> layers(List<SourceLayer> layers, String type) {
+        var list = new ArrayList<Texture>();
         for (var layer : layers) {
             var key = ResourceKey.parse(layer.texture());
             var path = "assets/" + key.namespace() + "/textures/entity/equipment/" + type + "/" + key.path() + ".png";
@@ -182,40 +146,25 @@ final class Vanilla {
                 var value = layer.dyeable().color();
                 color = value == null ? 0xFFFFFF : value & 0xFFFFFF;
             }
-            list.add(new Layer(pack.texture(bytes), color));
+            list.add(new Texture(Map.of(0, bytes), color));
         }
         if (list.isEmpty()) throw new IllegalArgumentException("Empty layers for " + type);
         return list;
     }
 
-    private void armor(ResourceKey asset, EquipmentSlot slot, List<Layer> layers, PlayerLimb... limbs) {
-        boolean leggings = slot == EquipmentSlot.LEGS;
-        var patterns = masks.get(leggings ? LEGS : BODY);
-        var definition = compiler.define(asset, slot, patterns.keySet());
+    private void armor(ResourceKey asset, EquipmentSlot slot, List<Texture> layers, PlayerLimb... limbs) {
+        var geometry = new Geometry();
+        geometry.bindings.put(0, new Geometry.UV(64, 32));
         for (var limb : limbs) {
-            var geometry = ArmorPreset.geometry(limb, slot);
-            var models = new JsonArray();
-            for (var layer : layers) {
-                int tint = layer.dye == null ? -1 : definition.dye(layer.dye);
-                models.add(pack.model(geometry, layer.texture, tint));
-            }
-            if (!patterns.isEmpty()) {
-                models.add(trimModels.computeIfAbsent(slot + "/" + limb, ignored -> {
-                    var cases = new JsonArray();
-                    patterns.forEach((pattern, textures) -> {
-                        var shades = new JsonArray();
-                        textures.forEach((index, texture) -> shades.add(pack.model(geometry, texture, index)));
-                        cases.add(object("when", pattern.toString(), "model", composite(shades)));
-                    });
-                    return select(1, cases);
-                }));
-            }
-            definition.add(limb, composite(models));
+            geometry.limbs.put(limb, List.of(new Geometry.Batch(ArmorPreset.geometry(limb, slot), List.of())));
         }
+        var definition = compiler.define(asset, slot, geometry, layers);
+        masks.get(slot == EquipmentSlot.LEGS ? LEGS : BODY).forEach((key, mask) -> definition.trim(key, 0, mask));
     }
 
-    private void wings(ResourceKey asset, List<Layer> layers) {
-        var definition = compiler.define(asset, EquipmentSlot.CHEST, Set.of());
+    private void wings(ResourceKey asset, List<Texture> layers) {
+        var geometry = new Geometry();
+        geometry.bindings.put(0, new Geometry.UV(64, 32));
         for (var wing : Wing.values()) {
             boolean left = wing == Wing.LEFT;
             var faces = new JsonObject();
@@ -242,12 +191,9 @@ final class Vanilla {
                 reverse.add(opposite.get(entry.getKey()), face);
             });
             elements.add(object("from", to, "to", from, "faces", reverse));
-            var models = new JsonArray();
-            for (var layer : layers) {
-                models.add(pack.model(elements, layer.texture, layer.dye == null ? -1 : definition.dye(layer.dye)));
-            }
-            definition.add(wing, composite(models));
+            geometry.wings.put(wing, List.of(new Geometry.Batch(elements, List.of())));
         }
+        compiler.define(asset, EquipmentSlot.CHEST, geometry, layers);
     }
 
     private static void face(JsonObject faces, String name, int u, int v, int endU, int endV, boolean left) {

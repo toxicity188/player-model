@@ -10,14 +10,15 @@ import java.util.Objects;
 
 /**
  * Replaces an item model and all four custom model data lists, including empty lists.
- * Equipment uses string 0 for the asset and string 1 for the optional trim pattern.
+ * Equipment uses string 0 for the asset, string 1 for the optional trim pattern,
+ * and string 2 for an optional texture variant. String 1 is empty for a variant without trim.
  * Color 0 holds the primary dye, colors 1 through 8 hold trim shades and later colors
  * hold additional layer dyes. Unused dye and trim colors default to white.
  * Skin colors list base pixels before overlays. Overlay indices start at zero in
  * either floats (0, 1 or 2) or flags, independently of the base pixel count.
  *
  * @param itemModel item definition identifier
- * @param strings equipment asset and optional trim pattern
+ * @param strings equipment asset, optional trim pattern and optional texture variant
  * @param colors skin pixels or dye followed by eight trim colors and optional extra layer defaults
  * @param floats skin overlay alpha levels in pixel order
  * @param flags optional binary overlay visibility in pixel order

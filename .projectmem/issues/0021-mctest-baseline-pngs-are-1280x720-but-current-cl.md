@@ -1,0 +1,5 @@
+# #0021 MCTest baseline PNGs are 1280x720 but current client frames have a different height. Comparing the same coordinates against old screenshots conflates the viewport and equipment changes. Verify default fallback against the unmodified second:knight in the same session.
+
+- 2026-12-14T15:04:09Z `issue`: MCTest baseline PNGs are 1280x720 but current client frames have a different height. Comparing the same coordinates against old screenshots conflates the viewport and equipment changes. Verify default fallback against the unmodified second:knight in the same session.
+- 2026-12-14T15:08:57Z `attempt`: Called mc_window_resize before capture and added a second:knight red-dye control scene. All 48 PNGs were 1280×720, with zero RGB differences below row 147 for fallback versus control. (worked)
+- 2026-12-14T15:09:00Z `fix`: Pinned the gallery viewport with mc_window_resize. All 48 PNGs match the baseline dimensions. 33 of 43 previous scenes/views matched exactly outside the sky, including the knight fallback.

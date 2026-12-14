@@ -1,6 +1,40 @@
 # PlayerModel 구현 및 검증 보고서
 
-2026년 12월 14일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
+2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
+
+## 아머 컴파일러 통합
+
+기존 경로에서 `Vanilla.armor`와 `Blockbench`는 각각 모델과 틴트를 생성했다. 이제 두 공급자가 `Equipment.Compiler.define`에 슬롯별 `Geometry`와 `Texture` 레이어를 등록한다. `TrimTexture`는 각 텍스처 번호에 대응하는 알파 마스크를 담는다. 외부 등록까지 마친 뒤 `Equipment.Definition`이 관절과 날개에 같은 방식으로 모델, 선택기, CMD 인덱스를 할당한다. 런타임 `Equipment.lookup`은 팩을 수정하지 않는다. 기존 ArmorModel `cce06ff398a7d9e05f0f122d082050f148009d6e`의 음영 분리와 아래에 기록한 회전·스킨 기준을 유지했다.
+
+### API와 호환성
+
+* [등록 예제](../README.md#equipment-textures-and-trims)처럼 `PlayerModel.Builder.texture`, `trimTexture`, `trimPalette`를 호출한다. 팔레트는 전체 빌드에서 공유한다. 등록한 재질, 트림, 팔레트 조합은 팩 교체 없이 선택할 수 있다. 새 이미지를 추가하면 팩을 다시 빌드한다.
+* BBModel 텍스처 이름 `trim.0.border.png`는 해당 에셋 네임스페이스의 선택적 `border` 마스크다. 모델에서 0번을 사용하는 슬롯에 적용한다. 면에는 기본 이미지를 지정한다. 외부 등록은 슬롯별로 할 수 있다. UV 종횡비를 검사하며 그림 자체의 배치는 작성자가 맞춘다.
+* `EquipmentData.Builder.texture`가 없으면 기존 CMD를 유지한다. 재질을 지정하면 문자열 2번에 키를 넣고 트림이 없으면 1번에 빈 문자열을 넣는다. 기존 5인자 생성자는 유지했다. 레코드 패턴과 리플렉션 사용자는 여섯 번째 컴포넌트 `texture`를 반영해야 한다. 단일 텍스처 BBModel은 공통 출력 순서와 합성 형식 때문에 모델 경로 해시가 달라질 수 있다.
+* `SkinPreset`, bone tag, `CubeRotationGroups`, 12관절과 별도 날개, 팔레트 1–8번 및 추가 염색 9번 이후 계약을 유지했다. BetterModel은 기존 비교 장면에만 사용했다. 엔진에 직접 주입하지 않았다.
+
+### 검증
+
+```powershell
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --rerun-tasks --offline --console=plain
+node verification/consumer/verify.mjs
+.\gradlew.bat :test-plugin:runServer --no-configuration-cache --offline
+.\gradlew.bat -p verification/mctest runClient --offline
+node verification/mctest/control.mjs status connect key=f1 capture
+```
+
+빌드, Javadoc, JUnit 23개와 Java 21 일반·재배치 소비자 실행이 통과했다. 아래 세 공식 팩 해시와 오프라인 기준값은 변경되지 않았다. 작성된 마스크와 외부 마스크의 팩이 일치했다. 회전 면 필터링, 8단계 음영, 입력 복사, 중복 이미지 공유, 슬롯 분리, 공용 팔레트, 잘못된 UV 비율 및 중복 키를 검사했다. IDEA에서 라이브러리와 테스트 진단은 없었다. Paper CMD의 실험적 API 경고와 Shadow의 JOML 메타데이터 경고는 남아 있다.
+
+Paper 26.3-277, ViaVersion 5.13.0, BetterModel 3.8.0, Fabric 26.4에서 27장면과 PNG 48장을 확인했다. 첫 실행에서 창 높이가 723픽셀이어서 `mc_window_resize`로 1280×720을 고정한 뒤 다시 촬영했다. GUI 배율은 2다. 최종 팩 SHA-1은 `88af2b9d1cdcb6a518a9ff6f5d52e1281e4370c0`이며 성공한 로드는 1회다. 1.21.4와 26.3 클라이언트 자체는 실행하지 않았다.
+
+하늘을 제외하고 y=148–719에서 원본 RGB를 비교했다. 기존 43장 중 33장이 완전히 일치했다. 차이가 있는 10장은 날개·광택·네이티브 비교 장면이다. 바닐라 아머 영역(정면 x<640, 후면 x≥640)과 광택 없는 트림 영역(정면 x<800, 후면 x≥480)은 이전과 일치했다.
+
+| 기사 장면 | 비교 결과 |
+| --- | --- |
+| [기본 폴백](evidence/knight-front.png)과 [등록하지 않은 대조 모델](evidence/knight_control-front.png) | 같은 염색에서 차이 0픽셀 |
+| [외부 재질](evidence/knight_jade-front.png) | 기본 대비 25,278픽셀 변경. 보석과 팔 보호대는 기존 빨간색 유지 |
+| [금 테두리](evidence/knight_gold-front.png)와 [후면](evidence/knight_gold-back.png) | 외부 재질 정면 대비 11,750픽셀 변경 |
+| [레드스톤 테두리](evidence/knight_redstone-front.png) | 금 대비 같은 11,750픽셀만 변경. 마스크 밖 변화 없음 |
 
 ## 내장 프리셋 Java 이관
 

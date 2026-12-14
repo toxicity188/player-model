@@ -59,6 +59,7 @@ public record BlockbenchData(
     /**
      * Texture source with optional per-axis UV overrides.
      *
+     * @param name optional file name for authored trim masks
      * @param uuid optional texture UUID
      * @param source embedded PNG or source path
      * @param relativePath preferred source-relative path
@@ -68,6 +69,7 @@ public record BlockbenchData(
      * @hidden
      */
     public record Texture(
+        @Nullable String name,
         @Nullable String uuid,
         @Nullable String source,
         @SerializedName("relative_path") @Nullable String relativePath,

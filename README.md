@@ -109,6 +109,34 @@ Only the listed versions are accepted. Client version determines the pack profil
 
 Use a separate FIXED item display for each occupied skin or equipment part. Bind `ModelData.itemModel()` and replace **all four** CMD lists, including empty ones. Colors are unsigned 24-bit RGB. Apply native glint to the desired equipment display only. `part(limb)` returns null for missing geometry. Clear previously occupied displays when applying `CompiledParts.EMPTY`. Unknown slot and asset pairs throw. See [the Paper adapter](test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java).
 
+### Equipment textures and trims
+
+Vanilla presets and Blockbench supply the same slot-local geometry, ordered texture layers and optional trim masks. A geometry batch preserves each limb's face bindings, normalized UVs and rotations. Wings stay separate. Register PNGs before `build()` in any order. The builder copies the inputs. Switch registered combinations at runtime with `equipment(...)`.
+
+```java
+var knight = ResourceKey.parse("example:knight");
+var jade = ResourceKey.parse("example:jade");
+var border = ResourceKey.parse("example:border");
+var copper = ResourceKey.parse("example:copper");
+var model = PlayerModel.builder()
+    .equipmentDirectory(Path.of("examples"))
+    .texture(knight, EquipmentSlot.CHEST, jade, 0, Files.readAllBytes(Path.of("jade.png")))
+    .trimTexture(knight, EquipmentSlot.CHEST, border, 0, Files.readAllBytes(Path.of("border.png")))
+    .trimPalette(copper, List.of(0xFFEADD, 0xFFD0AD, 0xECA378, 0xD17E52,
+        0xA75D3D, 0x7D432D, 0x532C21, 0x321815))
+    .build();
+var selection = EquipmentData.builder().asset(knight).slot(EquipmentSlot.CHEST);
+var original = model.equipment(selection.build());
+var recolored = model.equipment(selection.texture(jade).build());
+var trimmed = model.equipment(selection.trim(border, copper).build());
+```
+
+* Use the zero-based index in the BBModel `textures` array. Repeat a variant or pattern key with different indices to cover more bindings. Omitted bindings keep their original textures and receive no overlay. For vanilla armor and wings use binding 0 on a 64×32 UV grid. Variants replace the first layer and preserve the remaining layers and dye defaults.
+* Match the UV aspect ratio and layout of each binding. Higher-resolution PNGs work. The compiler checks dimensions and binding use, but cannot check artwork alignment. A trim PNG copies the face UVs and rotations, including on faces without dye. Transparent pixels stay transparent. For injected and Blockbench masks, use eight grayscale bands from 224–255 (first color) down to 0–31 (last color).
+* To author an optional mask in Blockbench, name a texture `trim.0.border.png` for binding 0 and pattern `example:border` in the asset's namespace. Leave it unassigned to faces. It applies to slots using that binding. Keep the original array indices, including mask entries. External masks require no authored mask. Duplicate assignments to the same pattern or variant and binding fail.
+* Register a palette once for all equipment or use palettes from `vanillaAssets`. A missing selection uses the default texture. Unknown explicit variants, patterns and palettes throw. New images require a matching pack build. Changing the selected variant, dye, pattern or palette does not.
+* CMD strings use asset at 0, trim pattern at 1 and texture variant at 2. Without a variant the original one- or two-string layout stays intact. A variant without trim uses an empty string at 1. The five-argument `EquipmentData` constructor remains available. Record patterns and code inspecting record components must account for the sixth component, `texture`.
+
 ### Migration from DynamicUV and BetterModel
 
 * Replace manual UVModel construction, index shifting and UVModel.write with `skin(image, type[, enabledLayers])`. Provide a 64×64 image or a legacy 64×32 image. Legacy conversion mirrors each four-pixel column group to the opposite limb. Classic arms use four pixels, slim arms three. Head inflation is 0.5 model pixels per side, other overlays 0.25.
@@ -118,7 +146,7 @@ Use a separate FIXED item display for each occupied skin or equipment part. Bind
 ### Migration from ArmorModel
 
 * Replace resource enum lookup with an asset and slot. The Java presets preserve the geometry and UVs of the ten ArmorModel templates. The helmet maps to HEAD. Chest uses chest, waist and upper arms. Leggings use hip, upper legs and the #1 sections of both forelegs. Feet use the #0 sections of both forelegs. BetterModel previously selected the entire mixed foreleg template from boots. Splitting the two materials allows independent leggings and boots. No separate vanilla forearm is generated.
-* Equipment strings contain the full asset key and optional pattern key. Colors hold dye at 0 and the eight palette entries at 1–8 in source order. Unused entries default to white. Extra independent layer defaults start at 9. A selected dye replaces all dyeable layers. Non-dyeable overlays ignore the color. Same-material trims use the darker palette if available. Unsupported custom trims throw.
+* Equipment strings contain the full asset key and optional pattern and variant keys. Colors hold dye at 0 and the eight palette entries at 1–8 in source order. Unused entries default to white. Extra independent layer defaults start at 9. A selected dye replaces all dyeable layers. Non-dyeable overlays ignore the color. Same-material trims use the darker palette if available. Unsupported custom trims throw.
 * Supply existing texture pairs with `VanillaAssets.of(version, files)` using a map of relative paths to byte arrays. For an old `knight` pair use `assets/example/equipment/knight.json` with the definition below, and put PNGs at `assets/example/textures/entity/equipment/{humanoid,humanoid_leggings}/knight.png`. Then select `example:knight`. Use `textures/trims/entity/{humanoid,humanoid_leggings}/<pattern>.png` and `textures/palettes/trim/<material>.png` for masks and 8×1 palettes. For 1.21.4 use `textures/trims/color_palettes`. With no base palette, the legacy eight grayscale bands are used. All paths include the relevant `assets/<namespace>/` prefix.
 
 ```json

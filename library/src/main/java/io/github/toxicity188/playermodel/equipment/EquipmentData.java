@@ -16,6 +16,7 @@ import java.util.Objects;
  * @param color optional 24-bit dye
  * @param pattern optional trim pattern
  * @param material optional palette, required with a pattern
+ * @param texture optional base texture variant, independent of the trim material
  * @since 1.0.0
  */
 public record EquipmentData(
@@ -23,8 +24,30 @@ public record EquipmentData(
     @NotNull ResourceKey asset,
     @Nullable Integer color,
     @Nullable ResourceKey pattern,
-    @Nullable ResourceKey material
+    @Nullable ResourceKey material,
+    @Nullable ResourceKey texture
 ) {
+    /**
+     * Selects the original textures.
+     *
+     * @param slot equipment slot
+     * @param asset logical equipment key
+     * @param color optional dye
+     * @param pattern optional trim pattern
+     * @param material optional trim palette
+     * @throws IllegalArgumentException for invalid dye or incomplete trim
+     * @since 1.0.0
+     */
+    public EquipmentData(
+        @NotNull EquipmentSlot slot,
+        @NotNull ResourceKey asset,
+        @Nullable Integer color,
+        @Nullable ResourceKey pattern,
+        @Nullable ResourceKey material
+    ) {
+        this(slot, asset, color, pattern, material, null);
+    }
+
     /**
      * Validates the selection without looking up compiled assets.
      *
@@ -33,6 +56,7 @@ public record EquipmentData(
      * @param color unsigned RGB dye or null for layer defaults
      * @param pattern trim pattern or null for no trim
      * @param material palette or null for no trim
+     * @param texture optional base texture variant
      * @throws NullPointerException     if the slot or asset is null
      * @throws IllegalArgumentException for invalid dye or incomplete trim
      * @since 1.0.0
@@ -66,6 +90,7 @@ public record EquipmentData(
         private @Nullable Integer color;
         private @Nullable ResourceKey pattern;
         private @Nullable ResourceKey material;
+        private @Nullable ResourceKey texture;
 
         private Builder() {}
 
@@ -92,6 +117,19 @@ public record EquipmentData(
         @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder asset(@NotNull ResourceKey value) {
             asset = Objects.requireNonNull(value);
+            return this;
+        }
+
+        /**
+         * Selects a registered base texture variant. Omit this to keep all original bindings.
+         *
+         * @param value variant key within the selected asset and slot
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "_ -> this", mutates = "this")
+        public @NotNull Builder texture(@NotNull ResourceKey value) {
+            texture = Objects.requireNonNull(value);
             return this;
         }
 
@@ -138,7 +176,8 @@ public record EquipmentData(
                 Objects.requireNonNull(asset, "asset"),
                 color,
                 pattern,
-                material
+                material,
+                texture
             );
         }
     }

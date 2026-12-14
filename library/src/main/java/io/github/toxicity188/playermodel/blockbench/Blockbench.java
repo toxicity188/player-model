@@ -7,9 +7,10 @@ import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Group;
 import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Properties;
 import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.equipment.Geometry;
+import io.github.toxicity188.playermodel.equipment.Texture;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
-import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -24,15 +25,18 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static io.github.toxicity188.playermodel.pack.Pack.*;
+import static io.github.toxicity188.playermodel.pack.Pack.object;
 
 /**
  * Emits limb-local equipment from resolved Blockbench nodes.
@@ -45,14 +49,14 @@ public final class Blockbench {
     private static final String PNG = "data:image/png;base64,";
     private static final Map<String, PlayerLimb> TAGS = Arrays.stream(PlayerLimb.values())
         .collect(Collectors.toUnmodifiableMap(PlayerLimb::tag, limb -> limb));
-    private final List<Texture> textures = new ArrayList<>();
-    private final JsonObject bindings = new JsonObject();
+    private static final Pattern TRIM = Pattern.compile("trim\\.([0-9]+)\\.(.+)\\.png");
+    private final Map<Integer, Geometry.UV> textures = new TreeMap<>();
     private final Map<PlayerLimb, List<Cube>> parts = new EnumMap<>(PlayerLimb.class);
-    private final Pack pack;
 
-    private record Texture(
-        double width,
-        double height
+    private record Overlay(
+        ResourceKey pattern,
+        int binding,
+        byte[] png
     ) {}
 
     record Cube(
@@ -131,9 +135,11 @@ public final class Blockbench {
         @Nullable Path root,
         @Nullable Path file
     ) throws IOException {
-        pack = compiler.pack;
+        var images = new TreeMap<Integer, byte[]>();
+        var overlays = new ArrayList<Overlay>();
         var resolution = data.resolution();
-        for (var texture : data.textures()) {
+        for (int index = 0; index < data.textures().size(); index++) {
+            var texture = data.textures().get(index);
             var source = Objects.requireNonNullElse(texture.source(), "");
             byte[] bytes;
             if (source.startsWith(PNG)) {
@@ -148,16 +154,22 @@ public final class Blockbench {
                 }
                 bytes = read(root, file.resolveSibling(path));
             }
+            var trim = TRIM.matcher(Objects.requireNonNullElse(texture.name(), ""));
+            if (trim.matches()) {
+                var pattern = ResourceKey.of(key.namespace(), trim.group(2));
+                overlays.add(new Overlay(pattern, Integer.parseInt(trim.group(1)), bytes));
+                continue;
+            }
             Inputs.image(bytes);
-            var id = pack.texture(bytes);
-            if (textures.isEmpty()) bindings.addProperty("particle", id);
-            bindings.addProperty(Integer.toString(textures.size()), id);
+            images.put(index, bytes);
             double width = texture.uvWidth() != null ? texture.uvWidth() : resolution.width();
             double height = texture.uvHeight() != null ? texture.uvHeight() : resolution.height();
             if (width < 1 || height < 1) throw new IllegalArgumentException("Invalid UV resolution");
-            textures.add(new Texture(width, height));
+            textures.put(index, new Geometry.UV(width, height));
         }
         if (data.outliner().isEmpty()) throw new IllegalArgumentException("No equipment slots");
+        var layers = List.of(new Texture(images, 0xFFFFFF));
+        var used = new HashSet<Integer>();
         for (var node : data.outliner()) {
             if (!(node instanceof Group group)) {
                 throw new IllegalArgumentException("Expected slot group");
@@ -173,27 +185,37 @@ public final class Blockbench {
             parts.clear();
             walk(group, null, new Matrix4d(), false);
             if (parts.isEmpty()) throw new IllegalArgumentException("No visible cubes in " + slot);
-            var definition = compiler.define(key, slot, Set.of());
+            var geometry = new Geometry();
             parts.forEach((limb, cubes) -> {
-                var placements = pack.baseline ? CubeRotationGroups.group(cubes) : List.<CubeRotationGroups.Placement>of();
+                var placements = compiler.baseline() ? CubeRotationGroups.group(cubes) : List.<CubeRotationGroups.Placement>of();
                 var batches = new LinkedHashMap<Quaterniond, JsonArray>();
                 var identity = new Quaterniond();
                 for (int i = 0; i < cubes.size(); i++) {
                     var cube = cubes.get(i);
-                    var placement = pack.baseline ? placements.get(i) : null;
+                    var placement = compiler.baseline() ? placements.get(i) : null;
                     var fixed = placement == null ? identity : placement.fixed();
                     try {
-                        batches.computeIfAbsent(fixed, ignored -> new JsonArray()).add(element(cube, placement));
+                        batches.computeIfAbsent(fixed, ignored -> new JsonArray()).add(element(cube, placement, geometry));
                     } catch (RuntimeException e) {
                         throw new IllegalArgumentException(limb + " cube " + cube.source.properties().uuid() + ": " + e.getMessage(), e);
                     }
                 }
-                var tints = new JsonArray();
-                tints.add(tint(0));
-                var models = new JsonArray();
-                batches.forEach((fixed, elements) -> models.add(pack.model(elements, bindings, tints, display(fixed))));
-                definition.add(limb, models.size() == 1 ? models.get(0).getAsJsonObject() : composite(models));
+                var groups = new ArrayList<Geometry.Batch>();
+                batches.forEach((fixed, elements) -> groups.add(new Geometry.Batch(elements, display(fixed))));
+                geometry.limbs.put(limb, groups);
             });
+            used.addAll(geometry.bindings.keySet());
+            compiler.define(key, slot, geometry, layers);
+            for (var overlay : overlays) {
+                if (geometry.bindings.containsKey(overlay.binding)) {
+                    compiler.trimTexture(key, slot, overlay.pattern, overlay.binding, overlay.png);
+                }
+            }
+        }
+        for (var overlay : overlays) {
+            if (!used.contains(overlay.binding)) {
+                throw new IllegalArgumentException("Unused trim binding #" + overlay.binding + " for " + overlay.pattern);
+            }
         }
     }
 
@@ -264,7 +286,7 @@ public final class Blockbench {
         return new Cube(source, center, half, transform, dyed);
     }
 
-    private JsonObject element(Cube cube, @Nullable CubeRotationGroups.Placement placement) {
+    private JsonObject element(Cube cube, @Nullable CubeRotationGroups.Placement placement, Geometry geometry) {
         var center = placement == null ? cube.center : cube.local(placement.fixed());
         if (!cube.fits(center)) throw new IllegalArgumentException("Cube outside item bounds");
         var faces = new JsonObject();
@@ -273,12 +295,13 @@ public final class Blockbench {
             if (!FACES.contains(entry.getKey())) throw new IllegalArgumentException("Invalid face " + entry.getKey());
             if (face.texture() == null) continue;
             double index = face.texture();
-            if (index != (int) index || index < 0 || index >= textures.size()) throw new IllegalArgumentException("Invalid texture " + index);
+            if (index != (int) index || !textures.containsKey((int) index)) throw new IllegalArgumentException("Invalid texture " + index);
             var texture = textures.get((int) index);
+            geometry.bindings.put((int) index, texture);
             var input = face.uv();
             if (input.size() != 4) throw new IllegalArgumentException("Invalid UV");
             var uv = new JsonArray();
-            for (int i = 0; i < 4; i++) uv.add(input.get(i) * 16 / (i % 2 == 0 ? texture.width : texture.height));
+            for (int i = 0; i < 4; i++) uv.add(input.get(i) * 16 / (i % 2 == 0 ? texture.width() : texture.height()));
             var result = object("uv", uv, "texture", "#" + (int) index);
             if (cube.dyed) result.addProperty("tintindex", 0);
             double rotation = face.rotation() != null ? face.rotation() : 0;

@@ -49,6 +49,7 @@ async function gallery() {
     const status = await step("status");
     if (status.minecraftVersion !== "26.4") throw Error("Expected the isolated 26.4 client");
     if (status.state !== "in-world") await step("connect");
+    await call("mc_window_resize", { width: 1280, height: 720 });
     await step("pack");
     const snapshot = await call("mc_snapshot");
     if (snapshot.screen?.simpleName === "PackConfirmScreen") {
@@ -79,6 +80,10 @@ async function gallery() {
         trim: ["front", "back"],
         custom: ["front", "back", "close"],
         knight: ["front", "side", "back"],
+        knight_control: ["front"],
+        knight_jade: ["front"],
+        knight_gold: ["front", "back"],
+        knight_redstone: ["front"],
         knight_joint: ["front", "side", "back"],
         rotation_xyz: ["front", "side"],
         rotation_fixed: ["front", "side"],

@@ -6,6 +6,8 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0022 IntelliJ resolves the new PlayerModel.Builder.texture Javadoc link to the private EquipmentData.Builder.texture field. Qualify the method signature. [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java:268] (fixed)
+- [DONE] #0021 MCTest baseline PNGs are 1280x720 but current client frames have a different height. Comparing the same coordinates against old screenshots conflates the viewport and equipment changes. Verify default fallback against the unmodified second:knight in the same session. (fixed)
 - [DONE] #0020 Check Blockbench Desktop MCP connectivity and install repository-scoped Generic Model authoring skills for PlayerModel. (fixed)
 - [DONE] #0019 Bundled skin.json and ten armor presets need classpath lookups after relocation. Replace with typed Java presets and verify identical compiled pack, CMD and shaded runtime. (fixed)
 - [DONE] #0018 MCTest 26.4 renders the same XYZ and FIXED crest with different RGB samples in the head region. Check silhouette and per-face lighting against client conventions. (fixed)
@@ -14,9 +16,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0015 Formatting verification/template.mjs added a space to the PNG data URL prefix. Regenerated template differs from stored fixture. (fixed)
 - [DONE] #0014 Resolver eagerly binds geometry of excluded Blockbench cubes. Historical skip traversed references without requiring face data. (fixed)
 - [DONE] #0013 Javadoc PlayerLimb link failed after import cleanup and internal Blockbench records lack component descriptions. (fixed)
-- [DONE] #0012 Gson record binding accepts explicit null as an absent vanilla layer, dyeable or color field. malformedLayersRetainSourceContext fails. (fixed)
-- [DONE] #0011 IDEA baseline flags nullable equipment and test lookups, duplicate template path, skin condition and tracker lifecycle. (fixed)
-- ...and 10 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 12 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
@@ -25,6 +25,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Use the 12 BetterModel v3 BoneTags and case-insensitive leading underscore tokens in Blockbench. Keep exact legacy limb names and standalone dyed. A distinct limb in the same prefix fails, a nested tag switches attachment without resetting transforms. Combine by slot and limb.
 - Port BetterModel v3 97db4856 CubeRotationGroups for 1.21.4 only. Use double JOML quaternions, filter by inverse-transformed bounds per cube, keep author order for emission, and bound branch-and-bound work for large connected components. Compare legacy and native geometry in one 26.4 MCTest pack.
 - Replace built-in preset lookups with package-private Java skin UV layouts and armor geometry. Keep DynamicUV face order, ArmorModel inner/outer order, asymmetric pivots and UVs, and original integer versus decimal JSON numbers. Build fresh output per compilation.
+- Compile armor from limb and wing Geometry, ordered Texture layers and optional TrimTexture masks. Index overrides by asset, slot and face texture number. Keep CMD strings 0 and 1 and add string 2 only for registered variants. Reserve BBModel texture names trim.<index>.<pattern>.png in the asset...
 
 ## Notes
 - gotcha: 26.4 trim masks are grayscale. ImageIO getRGB changes raw 192 to 225. Match raw grayscale samples to trim_base.png, not converted brightness, to preserve all eight shades.
@@ -33,6 +34,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - BetterModel v3 bone tag verification: 14 tests passed with all three client jars. Java 21 consumer counted 1,608 resources. MCTest 26.4 captured 21 scenes and 39 images on a single pack load (faaebdff947adafa4920a342495da02ad6cf92e1). Both knight poses had 12 skin and 12 armor displays. See...
 - Free rotation final checks: 19 tests with client jars, Java 21 consumer and Javadoc passed. MCTest 26.4 rendered both 1.21.4 FIXED and 26.4 XYZ twice, 23 scenes, 43 PNGs, SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9. Head coverage identical, face shading differs. See verification/REPORT.md.
 - Java presets verified: 20 tests, Javadoc, regular and relocated consumers. All three official pack hashes preserved even with only consumer-all.jar on Java 21. No embedded preset JSON. MCTest 26.4 had identical SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9 across 23 scenes. See...
+- Unified armor compiler verification: 23 tests passed including all three official pack fingerprints, Javadoc and both Java 21 consumers. MCTest 26.4 captured 27 scenes / 48 PNGs with one pack load (88af2b9d1cdcb6a518a9ff6f5d52e1281e4370c0). Fallback matched second:knight exactly below the sky....
 
 ## Key files
 - `1.21.4`

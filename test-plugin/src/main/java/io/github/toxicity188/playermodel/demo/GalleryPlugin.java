@@ -92,6 +92,15 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 builder.equipment(crest, data);
                 baseline = PlayerModel.builder().namespace("baseline").targetVersion("1.21.4").equipment(crest, data).build();
             }
+            var knight = ResourceKey.parse("example:knight");
+            var jade = ResourceKey.parse("example:jade");
+            var border = ResourceKey.parse("example:border");
+            var texture = pattern(false);
+            var trim = pattern(true);
+            for (var slot : EquipmentSlot.values()) {
+                builder.texture(knight, slot, jade, 0, texture);
+                builder.trimTexture(knight, slot, border, 0, trim);
+            }
             model = builder.build();
             var skin = fixture();
             classic = model.skin(skin, SkinType.CLASSIC);
@@ -113,6 +122,23 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             getLogger().log(Level.SEVERE, "Cannot start gallery", e);
             getServer().getPluginManager().disablePlugin(this);
         }
+    }
+
+    private static byte[] pattern(boolean overlay) throws IOException {
+        var image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                int edge = Math.min(Math.min(x, 15 - x), Math.min(y, 15 - y));
+                if (overlay) {
+                    if (edge < 2) image.setRGB(x, y, edge == 0 ? 0xFF606060 : 0xFFE0E0E0);
+                } else {
+                    image.setRGB(x, y, (x + y) % 4 == 0 ? 0xFF138879 : 0xFF095459);
+                }
+            }
+        }
+        var output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 
     private void publishPack() throws IOException, NoSuchAlgorithmException {
@@ -219,6 +245,10 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             "spread",
             "knight",
             "knight_joint",
+            "knight_control",
+            "knight_jade",
+            "knight_gold",
+            "knight_redstone",
             "rotation_fixed",
             "rotation_xyz",
             "second",
@@ -359,8 +389,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
         var asset = switch (scene) {
             case "red", "blue" -> "leather";
-            case "knight", "knight_joint" -> "example:knight";
-            case "second" -> "second:knight";
+            case "knight", "knight_joint", "knight_jade", "knight_gold", "knight_redstone" -> "example:knight";
+            case "second", "knight_control" -> "second:knight";
             case "sentry", "glint" -> "netherite";
             case "spire" -> "diamond";
             default -> scene;
@@ -369,7 +399,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             if (scene.equals("turtle_scute") && slot != EquipmentSlot.HEAD) continue;
             var data = EquipmentData.builder().asset(ResourceKey.parse(asset)).slot(slot);
             switch (scene) {
-                case "red", "knight", "knight_joint" -> data.color(0xE62735);
+                case "red", "knight", "knight_control", "knight_joint" -> data.color(0xE62735);
+                case "knight_jade", "knight_gold", "knight_redstone" -> {
+                    data.color(0xE62735).texture(ResourceKey.parse("example:jade"));
+                    if (!scene.equals("knight_jade")) {
+                        var palette = scene.equals("knight_gold") ? "gold" : "redstone";
+                        data.trim(ResourceKey.parse("example:border"), ResourceKey.parse(palette));
+                    }
+                }
                 case "blue", "second" -> data.color(0x2868ED);
                 case "sentry", "glint" -> data.trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"));
                 case "spire" -> data.trim(ResourceKey.parse("spire"), ResourceKey.parse("redstone"));

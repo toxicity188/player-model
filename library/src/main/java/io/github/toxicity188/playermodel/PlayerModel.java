@@ -3,8 +3,10 @@ package io.github.toxicity188.playermodel;
 import io.github.toxicity188.playermodel.blockbench.Blockbench;
 import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.PackResource;
@@ -28,6 +30,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
@@ -53,6 +56,7 @@ public final class PlayerModel {
         }
         for (var root : builder.directories) Blockbench.directory(compiler, root);
         for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data);
+        builder.materials.forEach(input -> input.accept(compiler));
         equipment = new Equipment(compiler);
         skins = new Skins(pack, builder.binary);
         resources = pack.resources();
@@ -112,7 +116,7 @@ public final class PlayerModel {
      *
      * @param data logical selection
      * @return only the parts for this equipment slot
-     * @throws IllegalArgumentException for an unknown combination, pattern or palette
+     * @throws IllegalArgumentException for an unknown combination, texture, pattern or palette
      * @since 1.0.0
      */
     public @NotNull CompiledParts equipment(@NotNull EquipmentData data) {
@@ -132,6 +136,7 @@ public final class PlayerModel {
     public static final class Builder {
         private final List<Path> directories = new ArrayList<>();
         private final List<Source> sources = new ArrayList<>();
+        private final List<Consumer<Equipment.Compiler>> materials = new ArrayList<>();
         private String namespace = "playermodel";
         private String version = "26.4";
         private UnaryOperator<String> naming = UnaryOperator.identity();
@@ -252,6 +257,78 @@ public final class PlayerModel {
             } catch (IOException e) {
                 throw new UncheckedIOException("Reading " + asset, e);
             }
+        }
+
+        /**
+         * Replaces one base binding within a named variant. Other bindings and upper layers stay intact.
+         * The PNG must match the UV aspect ratio. Registrations are resolved at build time.
+         *
+         * @param asset logical equipment key
+         * @param slot target slot
+         * @param variant key for {@link EquipmentData.Builder#texture(ResourceKey)}
+         * @param binding zero-based Blockbench texture index, or zero for a preset
+         * @param png PNG bytes copied immediately
+         * @return this builder
+         * @throws IllegalArgumentException if the PNG exceeds 8 MiB
+         * @since 1.0.0
+         */
+        public @NotNull Builder texture(
+            @NotNull ResourceKey asset,
+            @NotNull EquipmentSlot slot,
+            @NotNull ResourceKey variant,
+            int binding,
+            byte @NotNull [] png
+        ) {
+            var bytes = copyTexture(png);
+            materials.add(compiler -> compiler.texture(asset, slot, variant, binding, bytes));
+            return this;
+        }
+
+        /**
+         * Adds an overlay for one binding. Transparent pixels and other bindings remain uncovered.
+         * Use the same UV aspect ratio and eight grayscale bands from light to dark.
+         *
+         * @param asset logical equipment key
+         * @param slot target slot
+         * @param pattern pattern key for {@link EquipmentData.Builder#trim(ResourceKey, ResourceKey)}
+         * @param binding zero-based texture index
+         * @param png PNG bytes copied immediately, at most 512 by 512 pixels
+         * @return this builder
+         * @throws IllegalArgumentException if the PNG exceeds 8 MiB
+         * @since 1.0.0
+         */
+        public @NotNull Builder trimTexture(
+            @NotNull ResourceKey asset,
+            @NotNull EquipmentSlot slot,
+            @NotNull ResourceKey pattern,
+            int binding,
+            byte @NotNull [] png
+        ) {
+            var bytes = copyTexture(png);
+            materials.add(compiler -> compiler.trimTexture(asset, slot, pattern, binding, bytes));
+            return this;
+        }
+
+        private static byte[] copyTexture(byte[] png) {
+            if (png.length > Inputs.LIMIT) throw new IllegalArgumentException("Oversized PNG");
+            return png.clone();
+        }
+
+        /**
+         * Registers a shared palette for any compiled trim pattern.
+         *
+         * @param key material key
+         * @param colors eight RGB colors in shade order, copied immediately
+         * @return this builder
+         * @throws IllegalArgumentException if the size or an RGB value is invalid
+         * @since 1.0.0
+         */
+        public @NotNull Builder trimPalette(@NotNull ResourceKey key, @NotNull List<Integer> colors) {
+            var snapshot = List.copyOf(colors);
+            if (snapshot.size() != 8) throw new IllegalArgumentException("Expected eight trim colors");
+            snapshot.forEach(ModelData::checkColor);
+            materials.add(compiler -> compiler.palette(key, snapshot));
+            return this;
         }
 
         /**

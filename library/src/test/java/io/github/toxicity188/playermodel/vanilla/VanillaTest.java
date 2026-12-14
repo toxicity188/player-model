@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,53 @@ class VanillaTest {
         assertThrows(IllegalArgumentException.class, () -> model.equipment(dyed.slot(EquipmentSlot.LEGS).build()));
         var error = assertThrows(IllegalArgumentException.class, () -> builder.vanillaAssets(VanillaAssets.of("26.4", files)).build());
         assertTrue(error.getMessage().contains("base.png"));
+    }
+
+    @Test
+    void presetAndCustomBindingsSharePaletteAndKeepSlotDefaults() {
+        var suit = ResourceKey.parse("test:suit");
+        var knight = ResourceKey.parse("example:knight");
+        var variant = ResourceKey.parse("test:silver");
+        var pattern = ResourceKey.parse("test:stripe");
+        var palette = ResourceKey.parse("test:shared");
+        var body = new BufferedImage(16, 8, BufferedImage.TYPE_INT_ARGB);
+        var square = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        var original = Inputs.png(body);
+        body.setRGB(0, 0, 0xFFFFFFFF);
+        square.setRGB(0, 0, 0xFFFFFFFF);
+        var replacement = Inputs.png(body);
+        var mask = Inputs.png(square);
+        var files = Map.of(
+            "assets/test/equipment/suit.json",
+            """
+            {"layers":{"humanoid":[
+                {"texture":"test:base","dyeable":{"color_when_undyed":1}},
+                {"texture":"test:base","dyeable":{"color_when_undyed":2}}
+            ]}}
+            """.getBytes(StandardCharsets.UTF_8),
+            "assets/test/textures/entity/equipment/humanoid/base.png",
+            original
+        );
+        var slot = EquipmentSlot.HEAD;
+        var colors = List.of(10, 20, 30, 40, 50, 60, 70, 80);
+        var builder = PlayerModel.builder()
+            .vanillaAssets(VanillaAssets.of("26.4", files))
+            .equipmentDirectory(Path.of("..", "examples"))
+            .texture(suit, slot, variant, 0, replacement)
+            .trimTexture(suit, slot, pattern, 0, replacement)
+            .trimTexture(knight, slot, pattern, 0, mask)
+            .trimPalette(palette, colors);
+        var compiled = builder.build();
+        PlayerModelTest.closed(compiled);
+        var request = EquipmentData.builder().slot(slot).asset(knight).trim(pattern, palette);
+        var custom = requireNonNull(compiled.equipment(request.build()).part(PlayerLimb.HEAD));
+        var preset = requireNonNull(compiled.equipment(request.asset(suit).texture(variant).build()).part(PlayerLimb.HEAD));
+        assertEquals(colors, custom.colors().subList(1, 9));
+        assertEquals(List.of(1, 10, 20, 30, 40, 50, 60, 70, 80, 2), preset.colors());
+        assertEquals(List.of("test:suit", "test:stripe", "test:silver"), preset.strings());
+        assertEquals(1, compiled.resources().stream().filter(entry -> Arrays.equals(entry.bytes(), replacement)).count());
+        assertThrows(IllegalArgumentException.class, () -> compiled.equipment(request.slot(EquipmentSlot.CHEST).build()));
+        assertThrows(IllegalArgumentException.class, () -> builder.trimPalette(palette, colors).build());
     }
 
     @Test

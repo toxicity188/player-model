@@ -6,6 +6,7 @@ import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -106,6 +108,110 @@ class BlockbenchTest {
             "outliner",
             List.of(slot)
         );
+    }
+
+    @Test
+    void authoredAndInjectedMaterialsShareGeometry(@TempDir Path root) throws Exception {
+        var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
+        var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xFF003300);
+        var base = Inputs.png(image);
+        Files.write(folder.resolve("base.png"), base);
+        image.setRGB(0, 0, 0xFFAA1177);
+        var variant = Inputs.png(image);
+        var variantHash = Pack.digest("SHA-256", variant);
+        for (int i = 0; i < 8; i++) image.setRGB(i, 0, 0x80000000 | (224 - 32 * i) * 0x010101);
+        var mask = Inputs.png(image);
+        Files.write(folder.resolve("trim.png"), mask);
+
+        var source = model("base.png");
+        var textures = source.getAsJsonArray("textures");
+        textures.add(object("relative_path", "base.png"));
+        textures.add(object("name", "trim.1.edge.png", "relative_path", "trim.png"));
+        var faces = source.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+        faces.add("south", object("texture", 1, "uv", List.of(0, 4, 8, 12), "rotation", 90));
+        source.getAsJsonArray("groups").get(2).getAsJsonObject().addProperty("name", "plain");
+        var file = folder.resolve("knight.bbmodel");
+        Files.writeString(file, source.toString());
+
+        var jade = ResourceKey.parse("example:jade");
+        var edge = ResourceKey.parse("example:edge");
+        var gold = ResourceKey.parse("other:gold");
+        var colors = new ArrayList<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+        var slot = EquipmentSlot.HEAD;
+        var builder = PlayerModel.builder().targetVersion("1.21.4")
+            .texture(ID, slot, jade, 0, variant)
+            .trimPalette(gold, colors)
+            .equipmentDirectory(root);
+        colors.clear();
+        var selection = EquipmentData.builder().asset(ID).slot(slot);
+        var authored = builder.build();
+        var defaults = requireNonNull(authored.equipment(selection.build()).part(PlayerLimb.HEAD));
+        assertEquals(List.of("example:knight"), defaults.strings());
+        var changed = requireNonNull(authored.equipment(selection.texture(jade).build()).part(PlayerLimb.HEAD));
+        assertEquals(List.of("example:knight", "", "example:jade"), changed.strings());
+        var combined = requireNonNull(authored.equipment(selection.trim(edge, gold).build()).part(PlayerLimb.HEAD));
+        assertEquals(defaults.itemModel(), combined.itemModel());
+        assertEquals(List.of("example:knight", "example:edge", "example:jade"), combined.strings());
+        assertEquals(List.of(0xFFFFFF, 1, 2, 3, 4, 5, 6, 7, 8), combined.colors());
+        assertThrows(IllegalArgumentException.class, () -> authored.equipment(selection.texture(edge).build()));
+        assertThrows(IllegalArgumentException.class, () -> builder.trimTexture(ID, slot, edge, 1, mask).build());
+
+        textures.remove(2);
+        Files.writeString(file, source.toString());
+        Arrays.fill(variant, (byte) 0);
+        Arrays.fill(mask, (byte) 0);
+        var external = builder.build();
+        PlayerModelTest.closed(external);
+        assertEquals(PlayerModelTest.fingerprint(authored), PlayerModelTest.fingerprint(external));
+        var item = external.resources().stream().filter(resource -> resource.path().endsWith("/items/player/equipment/head/head.json"))
+            .map(resource -> Inputs.json(resource.bytes()).getAsJsonObject("model")).findFirst().orElseThrow();
+        var models = item.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
+        var selector = models.get(0).getAsJsonObject();
+        assertEquals(2, selector.get("index").getAsInt());
+        var fallback = resourceModel(external, selector.getAsJsonObject("fallback"));
+        var replacement = resourceModel(external, selector.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model"));
+        assertTrue(fallback.getAsJsonObject("textures").get("0").getAsString().endsWith(Pack.digest("SHA-256", base)));
+        assertTrue(replacement.getAsJsonObject("textures").get("0").getAsString().endsWith(variantHash));
+        assertEquals(fallback.getAsJsonObject("textures").get("1"), replacement.getAsJsonObject("textures").get("1"));
+        assertEquals(fallback.get("elements"), replacement.get("elements"));
+        var overlay = models.get(1).getAsJsonObject();
+        assertEquals(1, overlay.get("index").getAsInt());
+        var shades = overlay.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
+        assertEquals(8, shades.size());
+        for (int i = 0; i < 8; i++) {
+            var shade = shades.get(i).getAsJsonObject();
+            assertEquals(i + 1, shade.getAsJsonArray("tints").get(0).getAsJsonObject().get("index").getAsInt());
+            var layer = resourceModel(external, shade);
+            assertEquals(fallback.get("display"), layer.get("display"));
+            var covered = layer.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
+            assertEquals(Set.of("south"), covered.keySet());
+            assertEquals(90, covered.getAsJsonObject("south").get("rotation").getAsInt());
+            assertEquals(0, covered.getAsJsonObject("south").get("tintindex").getAsInt());
+        }
+        assertEquals(1, external.resources().stream().filter(resource -> Arrays.equals(resource.bytes(), base)).count());
+    }
+
+    private static JsonObject resourceModel(PlayerModel model, JsonObject reference) {
+        var key = ResourceKey.parse(reference.get("model").getAsString());
+        return model.resources().stream()
+            .filter(resource -> resource.path().equals("assets/" + key.namespace() + "/models/" + key.path() + ".json"))
+            .map(resource -> Inputs.json(resource.bytes())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void rejectsInvalidMaterialBindings() {
+        var slot = EquipmentSlot.HEAD;
+        var png = Inputs.png(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB));
+        var examples = Path.of("..", "examples");
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().trimPalette(ID, List.of(1)));
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().texture(ID, slot, ID, 0, png).build());
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().equipmentDirectory(examples)
+            .texture(ID, slot, ID, 0, png).build());
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().equipmentDirectory(examples)
+            .trimTexture(ID, slot, ID, 0, png).build());
+        assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().equipmentDirectory(examples)
+            .texture(ID, slot, ID, 99, png).build());
     }
 
     @Test
