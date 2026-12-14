@@ -39,11 +39,13 @@ public final class Geometry {
      * @param elements model elements in author order
      * @param fixed FIXED rotation in degrees, or an empty list for identity
      * @param bindings distinct texture indices referenced by the faces, in ascending order
+     * @param faceOrder ordered face names per element, since JSON object equality ignores key order
      */
     public record Batch(
         JsonArray elements,
         List<Double> fixed,
-        List<Integer> bindings
+        List<Integer> bindings,
+        List<List<String>> faceOrder
     ) {
         /**
          * Collects face bindings once before applying materials.
@@ -53,6 +55,19 @@ public final class Geometry {
          */
         public Batch(JsonArray elements, List<Double> fixed) {
             this(elements, fixed, bindings(elements));
+        }
+
+        /**
+         * Creates a batch with precomputed binding indices.
+         *
+         * @param elements compiled model elements
+         * @param fixed FIXED rotation or an empty list for identity
+         * @param bindings sorted texture indices
+         */
+        public Batch(JsonArray elements, List<Double> fixed, List<Integer> bindings) {
+            this(elements, fixed, bindings, elements.asList().stream()
+                .map(element -> List.copyOf(element.getAsJsonObject().getAsJsonObject("faces").keySet()))
+                .toList());
         }
 
         private static List<Integer> bindings(JsonArray elements) {
@@ -67,7 +82,7 @@ public final class Geometry {
         }
 
         // Retain the exact face UVs and rotation, including the FIXED display batch.
-        JsonArray overlay(int binding) {
+        Batch overlay(int binding) {
             var result = new JsonArray();
             var reference = "#" + binding;
             for (var element : elements) {
@@ -82,7 +97,7 @@ public final class Geometry {
                 }
                 result.add(copy);
             }
-            return result;
+            return new Batch(result, fixed, List.of(0));
         }
     }
 }

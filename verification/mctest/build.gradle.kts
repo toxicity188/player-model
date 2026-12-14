@@ -12,11 +12,18 @@ repositories {
     }
 }
 
+val clientVersion = providers.environmentVariable("PLAYERMODEL_CLIENT").getOrElse("26.4")
+val (fabricApi, mcTest) = when (clientVersion) {
+    "26.3" -> "0.169.0+26.3" to "26.3.0.4"
+    "26.4" -> "0.169.3+26.4" to "26.4.0.1"
+    else -> error("Unsupported gallery client $clientVersion")
+}
+
 dependencies {
-    minecraft("com.mojang:minecraft:26.4")
+    minecraft("com.mojang:minecraft:$clientVersion")
     implementation("net.fabricmc:fabric-loader:0.20.1")
-    implementation("net.fabricmc.fabric-api:fabric-api:0.169.3+26.4")
-    runtimeOnly("com.coolerpromc.mctest:mctest-fabric-26.4:26.4.0.1") {
+    implementation("net.fabricmc.fabric-api:fabric-api:$fabricApi")
+    runtimeOnly("com.coolerpromc.mctest:mctest-fabric-$clientVersion:$mcTest") {
         isTransitive = false
     }
 }

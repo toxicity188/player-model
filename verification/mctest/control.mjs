@@ -47,7 +47,8 @@ async function gallery(mode) {
     const log = new URL("../../test-plugin/run/logs/latest.log", import.meta.url);
     const offset = (await readFile(log, "utf8")).length;
     const status = await step("status");
-    if (status.minecraftVersion !== "26.4") throw Error("Expected the isolated 26.4 client");
+    const version = process.env.PLAYERMODEL_CLIENT ?? "26.4";
+    if (status.minecraftVersion !== version) throw Error("Expected the isolated " + version + " client");
     if (status.state !== "in-world") await step("connect");
     await call("mc_window_resize", { width: 1280, height: 720 });
     await step("pack");
@@ -69,7 +70,10 @@ async function gallery(mode) {
     if ((await step("status")).overlay) throw Error("Loading overlay still visible");
     await wait(1800);
     if (mode === "paths") {
-        for (const scene of ["classic", "slim", "trim", "aegis_dusk", "rotation_fixed", "reference", "sentry"]) {
+        for (const scene of [
+            "classic", "slim", "trim", "aegis_dusk", "rotation_fixed", "reference", "sentry",
+            "overlays", "aegis_trim", "dye"
+        ]) {
             await step(scene);
             await wait(1000);
             console.log(scene, (await step("shot=paths-" + scene)).path);

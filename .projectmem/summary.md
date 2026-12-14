@@ -6,6 +6,8 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0034 Writing textures grouped by equipment batch changed 97 obfuscated PNG assignments in the merged pack. Preserve first registration order to keep the atlas stable. [library/src/main/java/io/github/toxicity188/playermodel/equipment/Equipment.java] (fixed)
+- [DONE] #0033 Measure repeated model geometry serialization and validate parent inheritance for static equipment, trims and skin pixel models. (fixed)
 - [DONE] #0032 Javadoc reported no comment for internal Pack.Naming and defaults(boolean). [library/src/main/java/io/github/toxicity188/playermodel/pack/Pack.java:49] (fixed)
 - [DONE] #0031 Investigate BetterModel v3 sequential path allocation, shared naming, digest deduplication and client rendering. (fixed)
 - [DONE] #0030 New PackResource constructor Javadoc lacks params. IDEA found dangling ResourceKey Javadoc and missing @NotNull in stream ownership test. (fixed)
@@ -14,9 +16,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0027 GalleryArmorTest fails offline with NoClassDefFoundError: org/joml/Vector3dc because Paper supplies the plugin's excluded JOML dependency only at server runtime. (fixed)
 - [DONE] #0026 MCTest stride and roll show Steve's blue inner thighs and shins through the three armor sets. Hip-mounted tabard crosses raised thigh. Resolve in mesh and UV layout. (fixed)
 - [DONE] #0025 Verify each RPG limb binding against animated BetterModel steve. Static gallery rotates only four distal limbs and cannot demonstrate chest/waist inheritance. (fixed)
-- [DONE] #0024 MCTest Aegis joint angle shows forearm skin through inside of gauntlet and exposed chin. Forearm inner X=3.63 misses rig inner X=3.125. Verify refined mesh against bent views. (fixed)
-- [DONE] #0023 Blockbench draft created foreleg groups before their boots parent. Aegis scarf also has a gap. Fix authoring order and overlap before export. (fixed)
-- ...and 22 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 24 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
@@ -31,6 +31,8 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Use the selected texture variant as the armor material for matching a darker trim, falling back to the asset ID only without a variant. Keep model paths SHA-256 based and CMD tint indices outside geometry cache keys.
 - Default to short minecraft identifiers across item JSON, references and CMD using one per-build policy. Keep canonical keys and support omitMinecraftNamespace(false) for old pack bytes. Export raw vanilla paths as a validated in-memory snapshot without writing editable directories.
 - Match BetterModel v3 PackObfuscator.Order exactly (k,m,n,l and least-significant digit first). Use separate per-build path spaces and shared external naming functions for same-namespace merges. Keep logical selectors and default paths.
+- Collect distinct equipment material bindings per geometry batch before writing. Emit a geometry-only parent only for multiple distinct bindings, preserve single-use models and compare inherited models against original flat pack fingerprints.
+- Skin test measured 992,055 bytes flat, 1,259,271 bytes with separate parents, and 963,956 bytes reusing opaque models as parents. Use opaque as parent for translucent pixels and leave binary overlays flat.
 
 ## Notes
 - gotcha: 26.4 trim masks are grayscale. ImageIO getRGB changes raw 192 to 225. Match raw grayscale samples to trim_base.png, not converted brightness, to preserve all eight shades.

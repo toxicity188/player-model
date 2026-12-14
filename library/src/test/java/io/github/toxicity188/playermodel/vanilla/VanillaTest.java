@@ -69,8 +69,8 @@ class VanillaTest {
         PlayerModelTest.closed(model);
         // Original skin and armor JSON presets, including both foreleg textures.
         var expected = "4ac758a29959de54819228dd275a10f4171ab4a0048dfc5fc4c593cc899ca137";
-        assertEquals(expected, PlayerModelTest.fingerprint(model));
-        assertEquals(expected, PlayerModelTest.fingerprint(builder.build()));
+        assertEquals(expected, PlayerModelTest.flatFingerprint(model));
+        assertEquals(PlayerModelTest.fingerprint(model), PlayerModelTest.fingerprint(builder.build()));
         var request = EquipmentData.builder().asset(ResourceKey.parse("test:nested/suit")).slot(EquipmentSlot.HEAD);
         assertEquals(0x112233, requireNonNull(model.equipment(request.build()).part(PlayerLimb.HEAD)).colors().getFirst());
         var legs = model.equipment(request.slot(EquipmentSlot.LEGS).build());

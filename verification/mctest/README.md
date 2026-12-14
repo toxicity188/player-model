@@ -4,6 +4,8 @@ Use a disposable local server. The gallery builds a platform and walls around (0
 
 Install JDK 25 and 21, Node 24 and a graphics driver. Use the repository root as the working directory. The MCTest client is an independent Loom test harness. It is not included in the product build.
 
+The default client is 26.4. For the native 26.3 check set `$env:PLAYERMODEL_CLIENT='26.3'` in each shell before starting the server, client and control script. This selects the matching client JAR, Fabric API, MCTest and pack format. Paper stays on 26.3. To check short paths set `$env:PLAYERMODEL_OBFUSCATE='true'` in the server shell. Run `node verification/mctest/control.mjs connect key=f1 paths` on a fresh client for the ten static comparison scenes. Save the screenshots before changing profiles.
+
 1. Prepare the test directories in PowerShell on a fresh checkout. Preserve existing configurations if reusing a workspace.
 
 ```powershell

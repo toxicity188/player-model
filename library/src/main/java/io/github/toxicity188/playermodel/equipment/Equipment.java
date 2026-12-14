@@ -15,11 +15,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,6 +62,7 @@ public final class Equipment {
         var registered = new HashMap<ResourceKey, Set<EquipmentSlot>>();
         for (var slot : EquipmentSlot.values()) entries.put(slot, new HashMap<>());
         compiler.definitions.values().forEach(Definition::compile);
+        compiler.writeModels();
         var items = new TreeMap<String, ResourceKey>();
         compiler.items.forEach((path, cases) -> {
             var array = new JsonArray();
@@ -169,7 +170,8 @@ public final class Equipment {
         private final Map<Key, Definition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
         private final Map<Texture.Png, String> images = new HashMap<>();
         private final Map<Texture.Png, TrimTexture> masks = new HashMap<>();
-        private final Map<Model, String> models = new HashMap<>();
+        private final Map<Geometry.Batch, Map<Bindings, Material>> models = new LinkedHashMap<>();
+        private final Map<List<Geometry.Batch>, Map<Integer, List<Geometry.Batch>>> trimGeometry = new HashMap<>();
         private final Map<Overlay, JsonObject> overlays = new HashMap<>();
 
         public Compiler(Pack pack) {
@@ -189,16 +191,24 @@ public final class Equipment {
         }
 
         private JsonObject model(Geometry.Batch batch, Map<Integer, Texture.Png> textures, int tint) {
-            var id = models.computeIfAbsent(new Model(batch, textures), key -> {
-                var bindings = new JsonObject();
-                var particle = image(textures.get(batch.bindings().getFirst()));
-                // Keep the original property order for content-addressed paths.
-                if (textures.size() > 1) bindings.addProperty("particle", particle);
-                textures.forEach((index, png) -> bindings.addProperty(index.toString(), image(png)));
-                if (textures.size() == 1) bindings.addProperty("particle", particle);
-                return pack.model(batch.elements(), bindings, batch.fixed());
+            var materials = models.computeIfAbsent(batch, ignored -> new LinkedHashMap<>());
+            // Allocate texture names in registration order, before grouping models by geometry.
+            var material = materials.computeIfAbsent(new Bindings(textures), key ->
+                new Material(key.json(this, batch.bindings().getFirst()), new HashMap<>()));
+            return material.references.computeIfAbsent(tint, ignored -> new JsonObject());
+        }
+
+        // Fill the item references only after all layers and variants have registered their bindings.
+        private void writeModels() {
+            models.forEach((batch, materials) -> {
+                var parent = materials.size() > 1 ? pack.parent(batch.elements(), batch.fixed()) : null;
+                materials.values().forEach(material -> {
+                    var id = parent == null
+                        ? pack.model(batch.elements(), material.bindings, batch.fixed())
+                        : pack.child(parent, material.bindings);
+                    material.references.forEach((tint, reference) -> pack.bind(reference, id, tint));
+                });
             });
-            return pack.reference(id, tint);
         }
 
         public void palette(ResourceKey key, List<Integer> colors) {
@@ -237,9 +247,20 @@ public final class Equipment {
         }
     }
 
-    private record Model(
-        Geometry.Batch batch,
-        Map<Integer, Texture.Png> textures
+    private record Bindings(Map<Integer, Texture.Png> textures) {
+        JsonObject json(Compiler compiler, int first) {
+            var bindings = new JsonObject();
+            var particle = compiler.image(textures.get(first));
+            if (textures.size() > 1) bindings.addProperty("particle", particle);
+            textures.forEach((index, png) -> bindings.addProperty(index.toString(), compiler.image(png)));
+            if (textures.size() == 1) bindings.addProperty("particle", particle);
+            return bindings;
+        }
+    }
+
+    private record Material(
+        JsonObject bindings,
+        Map<Integer, JsonObject> references
     ) {}
 
     // Equal geometry and masks share the selector across materials, including vanilla armor.
@@ -315,12 +336,11 @@ public final class Equipment {
                 if (i == 0 && !variants.isEmpty()) {
                     var cases = new JsonArray();
                     variants.forEach((variant, images) -> {
-                        if (batches.stream().allMatch(batch -> Collections.disjoint(batch.bindings(), images.keySet()))) return;
-                        var model = base(batches, layer, images);
-                        if (!defaults.equals(model)) {
-                            var value = variant.format(compiler.pack.omitMinecraftNamespace);
-                            cases.add(object("when", value, "model", model));
-                        }
+                        var changed = batches.stream().flatMap(batch -> batch.bindings().stream())
+                            .anyMatch(index -> images.containsKey(index) && !images.get(index).equals(layer.images().get(index)));
+                        if (!changed) return;
+                        var value = variant.format(compiler.pack.omitMinecraftNamespace);
+                        cases.add(object("when", value, "model", base(batches, layer, images)));
                     });
                     if (!cases.isEmpty()) {
                         var selector = compiler.pack.select(2, cases);
@@ -359,13 +379,13 @@ public final class Equipment {
 
         private @Nullable JsonObject trimSelector(List<Geometry.Batch> batches) {
             var cases = new JsonArray();
-            var covered = new HashMap<Integer, List<Geometry.Batch>>();
+            var covered = compiler.trimGeometry.computeIfAbsent(batches, ignored -> new HashMap<>());
             trims.forEach((pattern, masks) -> {
                 var models = new JsonArray();
                 masks.forEach((binding, texture) -> {
                     var targets = covered.computeIfAbsent(binding, index -> batches.stream()
                         .filter(batch -> batch.bindings().contains(index))
-                        .map(batch -> new Geometry.Batch(batch.overlay(index), batch.fixed(), List.of(0)))
+                        .map(batch -> batch.overlay(index))
                         .toList());
                     for (var batch : targets) {
                         texture.masks().forEach((shade, png) -> models.add(compiler.model(batch, Map.of(0, png), shade)));

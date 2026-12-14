@@ -2,6 +2,57 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 모델 parent 상속
+
+비교 기준은 PlayerModel `625a5f4f2429e9921d6336f2bb3ebbffd2febad6`이다. 장비는 같은 요소와 face 순서, FIXED 회전을 사용하는 서로 다른 텍스처 조합이 두 개 이상일 때만 geometry 전용 parent를 만든다. 트림은 binding별로 face를 걸러내고 `#0`과 `tintindex: 0`을 적용한 결과를 재사용한다. 색상별 CMD 인덱스는 아이템 정의에 남는다. 텍스처는 원래 등록 순서로 이름을 할당한다. 모델 파일 이름과 팩 해시는 변경되므로 팩을 다시 생성해야 한다.
+
+### 용량과 컴파일 비용
+
+[Performance.java](Performance.java)를 JDK 21.0.8에서 `-Xms1g -Xmx1g`로 실행했다. 혼합 입력에는 26.4 공식 JAR, examples, 별도 namespace의 템플릿, RPG 3종의 기본·dusk 재질과 filigree 트림이 포함된다. 두 빌드 모두 기본 경로와 동일한 Gson을 사용했다. 모델당 SHA-256 경로 요청 횟수 중 `elements`가 포함된 횟수를 geometry 직렬화로 집계했다. JSON은 아이템 정의를 포함한 본문 합계다. ZIP은 라이브러리 리소스만 같은 순서와 고정 시간으로 압축했다.
+
+| 혼합 입력 | 기존 | 상속 적용 | 변화 |
+| --- | ---: | ---: | ---: |
+| geometry 직렬화 | 3,028 | 882 | −70.87% |
+| 모델 파일 | 3,028 | 3,112 | +2.77% |
+| JSON 바이트 | 5,602,822 | 4,054,058 | −27.64% |
+| ZIP 바이트 | 2,288,579 | 1,988,102 | −13.13% |
+| 컴파일 시간 | 307.48 ms | 308.51 ms | +0.34% |
+| 컴파일 스레드 할당량 | 157,712,664 B | 132,885,280 B | −15.74% |
+
+서버와 클라이언트를 종료하고 각 버전을 별도 JVM에서 세 번 실행했다. JVM마다 `build()`를 5회 예열하고 9회 측정했다. 표는 세 실행의 중앙값을 다시 중앙값으로 집계한 결과다. 혼합 입력의 실행별 중앙값은 기존 305.17, 360.39, 307.48 ms와 최종 336.66, 308.51, 298.46 ms다. 측정 범위가 겹쳐 컴파일 속도가 개선됐다고 판단하기 어렵다. 스킨만 컴파일한 중앙값은 20.64 ms에서 22.95 ms로 11.18% 늘었다.
+
+모델 파일 84개가 추가됐다. 스킨만 따로 측정한 결과는 다음과 같다. 전용 parent 방식은 임시 비교 빌드에서만 사용했다. 최종 방식은 불투명 모델을 그대로 사용하고 반투명 모델만 그 모델을 상속한다. 이진 오버레이에는 상속 파일을 추가하지 않는다.
+
+| 스킨 | geometry 직렬화 | 모델 파일 | JSON 바이트 | ZIP 바이트 |
+| --- | ---: | ---: | ---: | ---: |
+| 기존 | 1,568 | 1,568 | 1,871,420 | 992,055 |
+| 전용 parent | 788 | 2,348 | 1,921,184 | 1,259,271 |
+| 불투명 모델 재사용 | 788 | 1,568 | 1,842,404 | 963,956 |
+
+### 상속 회귀 검사
+
+`./gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository '-PclientDir=.gradle/research'`와 `node verification/consumer/verify.mjs`를 실행했다. 라이브러리 31개와 플러그인 1개가 모두 통과했다. Java 21 일반 소비자와 재배치 소비자가 각각 1,608개 리소스를 확인했다. BetterModel 3.8.0의 `Order`를 직접 주입한 별도 검사에서 26.4 바닐라와 examples 출력 2,899개의 경로와 내용이 내장 난독화 결과와 일치했다. 세 할당기에서 미리 예약한 이름을 모두 건너뛰었다.
+
+Javadoc과 IntelliJ 모듈 검사에서 오류는 없었다. 기존 Paper 실험 API 경고 6개와 소비자 Shadow의 JOML 메타데이터 중복 경고가 남았다. IDEA 콘텐츠 루트 밖의 성능 측정 코드와 독립 MCTest 빌드는 직접 실행해 확인했다.
+
+1.21.4, 26.3, 26.4 공식 JAR에 대해 상속된 요소와 FIXED 회전을 자식의 텍스처와 결합했다. 기존 모델의 SHA-256 경로를 복원하고 아이템 참조를 갱신한 전체 팩이 기존 지문과 일치했다. 기존 지문은 변경하지 않았다. 검사기는 parent가 다시 parent를 참조하는 경우를 모두 거부한다. 자체 참조와 그보다 긴 순환도 실패한다. 누락된 모델·텍스처, 미사용 또는 단일 사용 geometry 전용 parent, 잘못된 face binding도 검사한다.
+
+### MCTest 렌더링
+
+Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0을 사용했다. [실행 절차](mctest/README.md)에 따라 `PLAYERMODEL_OBFUSCATE=true`와 `PLAYERMODEL_CLIENT`를 지정했다. 같은 전시 플러그인에서 라이브러리만 교체해 각 버전의 전후를 비교했다. 기본 명령은 `./gradlew.bat :test-plugin:runServer --no-configuration-cache`, `./gradlew.bat -p verification/mctest runClient`, `node verification/mctest/control.mjs connect key=f1 paths`다. 모든 팩에서 `SUCCESSFULLY_LOADED`를 확인했다.
+
+| Fabric 클라이언트 | MCTest | 기존 ZIP | 최종 ZIP | 전후 비교 |
+| --- | --- | ---: | ---: | --- |
+| 26.3 | 26.3.0.4 | 3,210,235 B | 2,745,136 B | [커스텀 트림 전](evidence/parents/aegis_trim-before263.png) · [후](evidence/parents/aegis_trim-parent263.png) |
+| 26.4 | 26.4.0.1 | 3,210,236 B | 2,745,137 B | [바닐라 트림 전](evidence/parents/sentry-before264.png) · [후](evidence/parents/sentry-final264.png) |
+
+전시 ZIP은 BetterModel 리소스와 1.21.4 형식의 회전 예제를 포함한다. 두 버전 모두 `assets/playermodel/`의 JSON은 4,384,152 B에서 2,682,462 B로 줄었다. PNG 경로별 CRC가 모두 일치했다. 1280×720, GUI 배율 2의 원본 PNG 40장을 비교했다. 하늘이 움직이는 상단 112행을 제외했다. 두 클라이언트 모두 classic, slim, aegis_dusk, rotation_fixed, reference, sentry, overlays, aegis_trim, dye에서 차이가 0픽셀이었다. trim에서는 오른쪽 흉갑 글린트 영역만 달랐다. 26.3은 30,690픽셀, 26.4는 30,993픽셀이었다.
+
+- 26.3 SHA-1은 기존 `5b06d2cc3c2b0456231e5e9edc5ff3e94ce42a7d`, 최종 `92c3fca92cd5f790b174069d285b7f5b20e075cc`다.
+- 26.4 SHA-1은 기존 `c5fbe35a924d73f4f2e1e65375fa81d74dd7cb8d`, 최종 `52797033dcaaf67ab0720cbe6667a4ccc00f0e9f`다.
+- 1.21.4 클라이언트는 **미실행**이다. [MCTest 공식 저장소](https://maven.coolerpromc.com/releases/com/coolerpromc/mctest/)에 해당 버전이 없고 Fabric 1.21.4 Maven 메타데이터 요청은 HTTP 404를 반환했다. 공식 JAR 회귀 검사와 최신 클라이언트의 FIXED 예제 렌더링만 확인했다.
+- 모델·텍스처 누락 또는 parent 순환 오류는 없었다. 오프라인 Realms 인증 실패와 26.3의 LWJGL 버전 경고는 전시 접속과 촬영을 막지 않았다.
+
 ## 순차 경로 난독화
 
 PlayerModel `0669ec94aa174573623cdc89ad63b7651191885d`를 기준으로 [BetterModel v3의 PackObfuscator.Order](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/pack/PackObfuscator.java)를 대조했다. 기본값은 비활성화다. 활성화하면 빌드마다 텍스처, 모델, 아이템이 각각 `a`부터 시작한다. 원본의 문자 순서와 낮은 자리 우선 표기를 유지했다. 0부터 세면 35, 36, 1295, 1296번은 각각 `9`, `ab`, `99`, `aab`다.

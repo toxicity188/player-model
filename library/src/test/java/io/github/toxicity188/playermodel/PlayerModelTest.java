@@ -1,6 +1,7 @@
 package io.github.toxicity188.playermodel;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
@@ -21,10 +22,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
@@ -60,6 +65,13 @@ public class PlayerModelTest {
             }).build();
             assertEquals(model.resources().size(), paths.size());
             closed(model);
+            var models = model.resources().stream()
+                .filter(file -> file.path().contains("/models/"))
+                .map(file -> Inputs.json(file.bytes()))
+                .toList();
+            assertEquals(788, models.stream().filter(json -> json.has("elements")).count());
+            assertEquals(binary ? 0 : 780, models.stream().filter(json -> json.has("parent")).count());
+            assertTrue(models.stream().allMatch(json -> json.has("textures")));
             var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
             var levels = List.of(0, 1, 63, 64, 191, 192, 255);
             for (int i = 0; i < levels.size(); i++) image.setRGB(40, 8 + i, levels.get(i) << 24);
@@ -227,47 +239,114 @@ public class PlayerModelTest {
     }
 
     public static String fingerprint(PlayerModel model) throws NoSuchAlgorithmException {
+        return fingerprint(model.resources());
+    }
+
+    private static String fingerprint(Iterable<PackResource> resources) throws NoSuchAlgorithmException {
         var digest = MessageDigest.getInstance("SHA-256");
-        for (var resource : model.resources()) {
+        for (var resource : resources) {
             digest.update(resource.path().getBytes(StandardCharsets.UTF_8));
             digest.update(resource.bytes());
         }
         return HexFormat.of().formatHex(digest.digest());
     }
 
+    // Reconstruct the original content-addressed pack, including every item reference, for old golden hashes.
+    public static String flatFingerprint(PlayerModel model) throws NoSuchAlgorithmException {
+        var files = new TreeMap<String, PackResource>();
+        var names = new HashMap<ResourceKey, String>();
+        resolved(model).forEach((key, json) -> {
+            var data = json.toString().getBytes(StandardCharsets.UTF_8);
+            var path = "item/player/" + Pack.digest("SHA-256", data);
+            var file = "assets/" + key.namespace() + "/models/" + path + ".json";
+            names.put(key, key.namespace() + ":" + path);
+            assertNull(files.put(file, new PackResource(file, data)), file);
+        });
+        for (var file : model.resources()) {
+            if (file.path().contains("/models/")) continue;
+            if (file.path().contains("/items/")) {
+                var json = Inputs.json(file.bytes());
+                visit(json.get("model"), ref -> {
+                    var key = ResourceKey.parse(ref.get("model").getAsString());
+                    ref.addProperty("model", requireNonNull(names.get(key)));
+                });
+                file = new PackResource(file.path(), json.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            files.put(file.path(), file);
+        }
+        return fingerprint(files.values());
+    }
+
+    static Map<ResourceKey, JsonObject> resolved(PlayerModel model) {
+        var models = new HashMap<ResourceKey, JsonObject>();
+        var uses = new HashMap<ResourceKey, Integer>();
+        for (var file : model.resources()) {
+            if (!file.path().contains("/models/")) continue;
+            var path = file.path().split("/", 4);
+            var key = ResourceKey.of(path[1], path[3].substring(0, path[3].length() - 5));
+            assertNull(models.put(key, Inputs.json(file.bytes())));
+        }
+        var result = new HashMap<ResourceKey, JsonObject>();
+        models.forEach((key, json) -> {
+            if (!json.has("textures")) return;
+            if (json.has("parent")) {
+                assertEquals(Set.of("parent", "textures"), json.keySet());
+                var parent = ResourceKey.parse(json.get("parent").getAsString());
+                var geometry = models.get(parent);
+                assertNotNull(geometry, parent.toString());
+                // One inheritance level excludes self references and all longer cycles.
+                assertFalse(geometry.has("parent"), parent.toString());
+                uses.merge(parent, 1, Integer::sum);
+                var flat = Pack.object("textures", json.get("textures"), "elements", geometry.get("elements"));
+                if (geometry.has("display")) flat.add("display", geometry.get("display"));
+                result.put(key, flat);
+            } else {
+                result.put(key, json);
+            }
+        });
+        models.forEach((key, json) -> {
+            if (json.has("textures")) return;
+            assertTrue(json.has("elements") && !json.has("parent"), key.toString());
+            assertTrue(uses.getOrDefault(key, 0) >= 2, key.toString());
+        });
+        return result;
+    }
+
     public static void closed(PlayerModel model) {
         var paths = model.resources().stream().map(PackResource::path).collect(Collectors.toCollection(HashSet::new));
         assertEquals(paths.size(), model.resources().size());
+        var resolved = resolved(model);
         for (var file : model.resources()) {
-            if (!file.path().endsWith(".json")) continue;
-            var json = Inputs.json(file.bytes());
-            if (file.path().contains("/items/")) checkItem(json.get("model"), paths);
-            else {
-                var textures = json.getAsJsonObject("textures");
-                for (var texture : textures.entrySet()) {
-                    var key = ResourceKey.parse(texture.getValue().getAsString());
-                    assertTrue(paths.contains("assets/" + key.namespace() + "/textures/" + key.path() + ".png"));
-                }
-                var used = new HashSet<String>();
-                used.add("particle");
-                for (var cube : json.getAsJsonArray("elements")) {
-                    for (var face : cube.getAsJsonObject().getAsJsonObject("faces").entrySet()) {
-                        used.add(face.getValue().getAsJsonObject().get("texture").getAsString().substring(1));
-                    }
-                }
-                assertEquals(used, textures.keySet(), file.path());
-            }
+            if (!file.path().contains("/items/")) continue;
+            visit(Inputs.json(file.bytes()).get("model"), ref -> {
+                var key = ResourceKey.parse(ref.get("model").getAsString());
+                assertTrue(resolved.containsKey(key), key.toString());
+            });
         }
+        resolved.forEach((id, json) -> {
+            var textures = json.getAsJsonObject("textures");
+            for (var texture : textures.entrySet()) {
+                var key = ResourceKey.parse(texture.getValue().getAsString());
+                assertTrue(paths.contains("assets/" + key.namespace() + "/textures/" + key.path() + ".png"));
+            }
+            var used = new HashSet<String>();
+            used.add("particle");
+            for (var cube : json.getAsJsonArray("elements")) {
+                for (var face : cube.getAsJsonObject().getAsJsonObject("faces").entrySet()) {
+                    used.add(face.getValue().getAsJsonObject().get("texture").getAsString().substring(1));
+                }
+            }
+            assertEquals(used, textures.keySet(), id.toString());
+        });
     }
 
-    private static void checkItem(JsonElement element, Set<String> paths) {
-        if (element.isJsonArray()) element.getAsJsonArray().forEach(child -> checkItem(child, paths));
+    private static void visit(JsonElement element, Consumer<JsonObject> reference) {
+        if (element.isJsonArray()) element.getAsJsonArray().forEach(child -> visit(child, reference));
         if (!element.isJsonObject()) return;
         var object = element.getAsJsonObject();
         if (object.has("type") && ResourceKey.parse(object.get("type").getAsString()).equals(ResourceKey.parse("model"))) {
-            var key = ResourceKey.parse(object.get("model").getAsString());
-            assertTrue(paths.contains("assets/" + key.namespace() + "/models/" + key.path() + ".json"));
+            reference.accept(object);
         }
-        object.entrySet().forEach(entry -> checkItem(entry.getValue(), paths));
+        object.entrySet().forEach(entry -> visit(entry.getValue(), reference));
     }
 }

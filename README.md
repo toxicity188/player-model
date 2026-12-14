@@ -132,6 +132,12 @@ The compiler and downloader each derive a Gson configuration from their argument
 
 Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. By default, files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
 
+### Shared item models
+
+Equipment batches with multiple distinct texture bindings share one geometry model. It owns the elements and any FIXED rotation. Each child supplies `parent` and `textures`, including the particle texture. Trim masks share the geometry left after selecting their faces and assigning tint index zero. Single-use geometry stays inline. Translucent skin pixels inherit the opaque pixel model and override its textures.
+
+Include every entry from `resources()`, including parents that no item references directly. This changes model paths, JSON and pack hashes. Rebuild the pack and use the matching item data. Equipment IDs and CMD layouts are unchanged. [Measurements and client checks](verification/REPORT.md) cover all three format profiles.
+
 ### Resource path obfuscation
 
 `PlayerModel.builder().obfuscate(true)` enables independent texture, model and item sequences. Each build starts at `textures/item/a.png`, `models/item/a.json` and `items/a.json`. The atlas prefix stays in place. The order matches [BetterModel v3](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/pack/PackObfuscator.java), including `k, m, n, l, o` and low digits first (`9`, `ab`, `bb`). The default is off.

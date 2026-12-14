@@ -9,6 +9,7 @@ import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -73,18 +74,26 @@ final class Performance {
         }).build();
         int models = 0;
         int writes = 0;
+        int geometry = 0;
+        int geometryOnly = 0;
+        int json = 0;
         int textures = 0;
         int raw = 0;
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             for (var resource : model.resources()) {
                 var path = resource.path();
+                var data = resource.bytes();
+                if (path.endsWith(".json")) json += data.length;
                 if (path.contains("/models/")) {
                     models++;
-                    writes += calls.get(path.substring(path.indexOf("player/"), path.length() - 5));
+                    int count = calls.get(path.substring(path.indexOf("player/"), path.length() - 5));
+                    writes += count;
+                    var text = new String(data, StandardCharsets.UTF_8);
+                    if (text.contains("\"elements\"")) geometry += count;
+                    if (!text.contains("\"textures\"")) geometryOnly++;
                 }
                 if (path.endsWith(".png")) textures++;
-                var data = resource.bytes();
                 raw += data.length;
                 var entry = new ZipEntry(path);
                 entry.setTime(946684800000L);
@@ -93,7 +102,18 @@ final class Performance {
                 zip.closeEntry();
             }
         }
-        System.out.printf("%s models=%d writes=%d png=%d raw=%d zip=%d%n", name, models, writes, textures, raw, bytes.size());
+        System.out.printf(
+            "%s models=%d writes=%d geometry=%d geometryOnly=%d png=%d json=%d raw=%d zip=%d%n",
+            name,
+            models,
+            writes,
+            geometry,
+            geometryOnly,
+            textures,
+            json,
+            raw,
+            bytes.size()
+        );
         return model;
     }
 

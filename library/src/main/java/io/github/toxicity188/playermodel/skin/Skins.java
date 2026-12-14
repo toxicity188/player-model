@@ -109,7 +109,8 @@ public final class Skins {
             var elements = new JsonArray(1);
             elements.add(pixel.element(0));
             var id = pack.model(elements, white, List.of());
-            return new Overlay(id, translucent == white ? id : pack.model(elements, translucent, List.of()));
+            // The opaque pixel already owns the geometry. A separate parent would cost another file.
+            return new Overlay(id, translucent == white ? id : pack.child(id, translucent));
         }
     }
 

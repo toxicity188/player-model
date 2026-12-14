@@ -32,10 +32,14 @@ class ClientTest {
             var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(source);
             var model = builder.omitMinecraftNamespace(false).build();
             PlayerModelTest.closed(model);
+            assertTrue(model.resources().stream()
+                .filter(file -> file.path().contains("/models/"))
+                .map(file -> Inputs.json(file.bytes()))
+                .anyMatch(json -> json.has("elements") && !json.has("textures")));
             var expected = version.equals("1.21.4")
                 ? "f652dd7b7b34edaa58218aa38ec2bd531c61ac31a983aa102afb761a7736bb75"
                 : "db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4";
-            assertEquals(expected, PlayerModelTest.fingerprint(model));
+            assertEquals(expected, PlayerModelTest.flatFingerprint(model));
             var compact = builder.omitMinecraftNamespace(true).build();
             PlayerModelTest.closed(compact);
             // Only the Minecraft prefix may change in this pack's JSON. Geometry and PNG paths stay identical.
@@ -80,9 +84,8 @@ class ClientTest {
             var wings = model.equipment(EquipmentData.builder().asset(ResourceKey.parse("elytra")).slot(EquipmentSlot.CHEST).build());
             assertEquals(2, wings.wings().size());
             assertTrue(wings.parts().isEmpty());
-            var faces = model.resources().stream()
-                .filter(file -> file.path().contains("/models/"))
-                .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements"))
+            var faces = PlayerModelTest.resolved(model).values().stream()
+                .map(json -> json.getAsJsonArray("elements"))
                 .filter(elements -> elements.size() == 2)
                 .filter(elements -> elements.get(0).getAsJsonObject().getAsJsonArray("from").get(1).getAsInt() == -13)
                 .map(elements -> elements.get(0).getAsJsonObject().getAsJsonObject("faces"))

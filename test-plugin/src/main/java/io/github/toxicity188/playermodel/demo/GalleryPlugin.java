@@ -71,6 +71,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private final Set<UUID> ready = new HashSet<>();
     private final UUID packId = UUID.fromString("a6b7ebbd-4485-4130-9291-142298fd7b79");
     private HttpServer host;
+    private final String version = System.getenv().getOrDefault("PLAYERMODEL_CLIENT", "26.4");
     private PlayerModel model;
     private PlayerModel baseline;
     private CompiledParts classic;
@@ -85,7 +86,6 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         try {
-            var version = "26.4";
             var cache = getDataFolder().toPath();
             var local = cache.resolve(version + ".jar");
             var assets = Files.exists(local) ? VanillaAssets.fromJar(version, local) : VanillaAssets.download(version, cache);
@@ -158,7 +158,11 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
 
     private void publishPack() throws IOException, NoSuchAlgorithmException {
         if (hash != null) return;
-        var format = "[104,0]";
+        var format = switch (version) {
+            case "26.3" -> "[97,1]";
+            case "26.4" -> "[104,0]";
+            default -> throw new IllegalArgumentException("Unsupported gallery client " + version);
+        };
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             var meta = "{\"pack\":{\"description\":\"PlayerModel\",\"min_format\":" + format + ",\"max_format\":" + format + "}}";

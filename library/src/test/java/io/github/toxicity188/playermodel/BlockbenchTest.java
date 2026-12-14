@@ -60,7 +60,7 @@ class BlockbenchTest {
             assertArrayEquals(file.bytes(), second.resources().get(i).bytes());
         }
         PlayerModelTest.closed(model);
-        assertEquals("7d2093f0642c303528e8a90de44f799ba8280ec60901aa8be826113d71a7596b", PlayerModelTest.fingerprint(model));
+        assertEquals("7d2093f0642c303528e8a90de44f799ba8280ec60901aa8be826113d71a7596b", PlayerModelTest.flatFingerprint(model));
         // A previous build with fewer models must not reserve any names.
         builder.obfuscate(true).binaryOverlays(true).build();
         var shortened = builder.binaryOverlays(false).build();
@@ -217,31 +217,45 @@ class BlockbenchTest {
         var models = item.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
         var selector = models.get(0).getAsJsonObject();
         assertEquals(2, selector.get("index").getAsInt());
-        var fallback = resourceModel(external, selector.getAsJsonObject("fallback"));
-        var replacement = resourceModel(external, selector.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model"));
+        var fallback = resourceModel(external, selector.getAsJsonObject("fallback").get("model").getAsString());
+        var first = selector.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model");
+        var replacement = resourceModel(external, first.get("model").getAsString());
         assertTrue(fallback.getAsJsonObject("textures").get("0").getAsString().endsWith(Pack.digest("SHA-256", base)));
         assertTrue(replacement.getAsJsonObject("textures").get("0").getAsString().endsWith(variantHash));
+        for (var child : List.of(fallback, replacement)) {
+            var bindings = child.getAsJsonObject("textures");
+            assertEquals(bindings.get("0"), bindings.get("particle"));
+        }
         assertEquals(fallback.getAsJsonObject("textures").get("1"), replacement.getAsJsonObject("textures").get("1"));
-        assertEquals(fallback.get("elements"), replacement.get("elements"));
+        assertEquals(fallback.get("parent"), replacement.get("parent"));
+        var geometry = resourceModel(external, fallback.get("parent").getAsString());
+        assertTrue(geometry.has("display"));
+        assertEquals(List.of("north", "south"), List.copyOf(geometry.getAsJsonArray("elements").get(0)
+            .getAsJsonObject().getAsJsonObject("faces").keySet()));
         var overlay = models.get(1).getAsJsonObject();
         assertEquals(1, overlay.get("index").getAsInt());
         var shades = overlay.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
         assertEquals(8, shades.size());
+        var parents = new HashSet<String>();
         for (int i = 0; i < 8; i++) {
             var shade = shades.get(i).getAsJsonObject();
             assertEquals(i + 1, shade.getAsJsonArray("tints").get(0).getAsJsonObject().get("index").getAsInt());
-            var layer = resourceModel(external, shade);
-            assertEquals(fallback.get("display"), layer.get("display"));
+            var child = resourceModel(external, shade.get("model").getAsString());
+            var parent = child.get("parent").getAsString();
+            parents.add(parent);
+            var layer = resourceModel(external, parent);
+            assertEquals(geometry.get("display"), layer.get("display"));
             var covered = layer.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
             assertEquals(Set.of("south"), covered.keySet());
             assertEquals(90, covered.getAsJsonObject("south").get("rotation").getAsInt());
             assertEquals(0, covered.getAsJsonObject("south").get("tintindex").getAsInt());
         }
+        assertEquals(1, parents.size());
         assertEquals(1, external.resources().stream().filter(resource -> Arrays.equals(resource.bytes(), base)).count());
     }
 
-    private static JsonObject resourceModel(PlayerModel model, JsonObject reference) {
-        var key = ResourceKey.parse(reference.get("model").getAsString());
+    private static JsonObject resourceModel(PlayerModel model, String reference) {
+        var key = ResourceKey.parse(reference);
         return model.resources().stream()
             .filter(resource -> resource.path().equals("assets/" + key.namespace() + "/models/" + key.path() + ".json"))
             .map(resource -> Inputs.json(resource.bytes())).findFirst().orElseThrow();
@@ -383,8 +397,8 @@ class BlockbenchTest {
         var snapshot = PlayerModel.builder().equipmentDirectory(root).build();
         var parts = snapshot.equipment(EquipmentData.builder().slot(EquipmentSlot.HEAD).asset(ID).build());
         assertEquals(Set.of(PlayerLimb.HEAD, PlayerLimb.CHEST), parts.parts().keySet());
-        var models = snapshot.resources().stream().filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements"))
+        var models = PlayerModelTest.resolved(snapshot).values().stream()
+            .map(jsonModel -> jsonModel.getAsJsonArray("elements"))
             .filter(array -> array.get(0).getAsJsonObject().has("rotation")).toList();
         assertEquals(List.of(1, 2), models.stream().map(JsonArray::size).sorted().toList());
         for (var cubes : models) {
@@ -424,8 +438,8 @@ class BlockbenchTest {
         Files.writeString(path, json.toString());
         var builder = PlayerModel.builder().equipmentDirectory(root);
         var snapshot = builder.build();
-        var cube = snapshot.resources().stream().filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements").get(0).getAsJsonObject())
+        var cube = PlayerModelTest.resolved(snapshot).values().stream()
+            .map(model -> model.getAsJsonArray("elements").get(0).getAsJsonObject())
             .filter(element -> element.has("rotation")).findFirst().orElseThrow();
         assertEquals(90, cube.getAsJsonObject("rotation").get("z").getAsDouble(), 1e-7);
         assertEquals(8, cube.getAsJsonObject("rotation").getAsJsonArray("origin").get(0).getAsDouble(), 1e-7);
@@ -443,8 +457,8 @@ class BlockbenchTest {
         assertEquals(8, unrotated.getAsJsonArray("from").get(0).getAsDouble(), 1e-7);
         builder.targetVersion("26.4");
         Files.writeString(path, json.toString().replace("[0,0,90]", "[30,90,50]"));
-        var rotation = builder.build().resources().stream().filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements").get(0).getAsJsonObject())
+        var rotation = PlayerModelTest.resolved(builder.build()).values().stream()
+            .map(model -> model.getAsJsonArray("elements").get(0).getAsJsonObject())
             .filter(element -> element.has("rotation")).findFirst().orElseThrow().getAsJsonObject("rotation");
         assertEquals(90, rotation.get("y").getAsDouble(), 1e-7);
         assertEquals(20, rotation.get("z").getAsDouble(), 1e-7);

@@ -164,23 +164,51 @@ public final class Pack {
     }
 
     public String model(JsonArray elements, JsonObject textures, List<Double> fixed) {
-        var model = object("textures", textures, "elements", elements);
+        return geometry(object("textures", textures), elements, fixed);
+    }
+
+    public String parent(JsonArray elements, List<Double> fixed) {
+        return geometry(new JsonObject(), elements, fixed);
+    }
+
+    public String child(String parent, JsonObject textures) {
+        return writeModel(object("parent", parent, "textures", textures));
+    }
+
+    private String geometry(JsonObject model, JsonArray elements, List<Double> fixed) {
+        model.add("elements", elements);
         if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
+        return writeModel(model);
+    }
+
+    private String writeModel(JsonObject model) {
         var bytes = encode(model);
         var path = "item/" + mapped(naming.models, digest("SHA-256", bytes));
         return write("models", path, ".json", bytes).format(omitMinecraftNamespace);
     }
 
     public JsonObject reference(String id, int index) {
+        var reference = new JsonObject();
+        bind(reference, id, index);
+        return reference;
+    }
+
+    public void bind(JsonObject reference, String id, int index) {
         var tints = new JsonArray(1);
         if (index >= 0) tints.add(tint(index));
-        return reference(id, tints);
+        bind(reference, id, tints);
     }
 
     public JsonObject reference(String id, JsonArray tints) {
-        var reference = object("type", minecraft("model"), "model", id);
-        if (!tints.isEmpty()) reference.add("tints", tints);
+        var reference = new JsonObject();
+        bind(reference, id, tints);
         return reference;
+    }
+
+    private void bind(JsonObject reference, String id, JsonArray tints) {
+        reference.addProperty("type", minecraft("model"));
+        reference.addProperty("model", id);
+        if (!tints.isEmpty()) reference.add("tints", tints);
     }
 
     private byte[] encode(JsonObject json) {
