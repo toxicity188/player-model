@@ -65,6 +65,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private final UUID packId = UUID.fromString("a6b7ebbd-4485-4130-9291-142298fd7b79");
     private HttpServer host;
     private PlayerModel model;
+    private PlayerModel baseline;
     private CompiledParts classic;
     private CompiledParts slim;
     private CompiledParts bare;
@@ -84,6 +85,12 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 var data = input.readAllBytes();
                 builder.equipment(ResourceKey.parse("example:knight"), data);
                 builder.equipment(ResourceKey.parse("second:knight"), data);
+            }
+            try (var input = Objects.requireNonNull(getResource("rotations.bbmodel"))) {
+                var data = input.readAllBytes();
+                var crest = ResourceKey.parse("example:crest");
+                builder.equipment(crest, data);
+                baseline = PlayerModel.builder().namespace("baseline").targetVersion("1.21.4").equipment(crest, data).build();
             }
             model = builder.build();
             var skin = fixture();
@@ -116,6 +123,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             var meta = "{\"pack\":{\"description\":\"PlayerModel\",\"min_format\":" + format + ",\"max_format\":" + format + "}}";
             add(zip, "pack.mcmeta", meta.getBytes(StandardCharsets.UTF_8));
             for (var entry : model.resources()) add(zip, entry.path(), entry.bytes());
+            for (var entry : baseline.resources()) add(zip, entry.path(), entry.bytes());
             var reference = getDataFolder().toPath().resolveSibling("BetterModel/build.zip");
             if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
                 if (!Files.isRegularFile(reference)) throw new IOException("BetterModel pack is not ready");
@@ -210,6 +218,9 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             "folded",
             "spread",
             "knight",
+            "knight_joint",
+            "rotation_fixed",
+            "rotation_xyz",
             "second",
             "red",
             "blue",
@@ -311,8 +322,15 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             return;
         }
         var skin = scene.equals("bare") ? bare : scene.equals("slim") ? slim : classic;
-        boolean bent = scene.equals("joint");
+        boolean bent = scene.equals("joint") || scene.equals("knight_joint");
         render(base, skin, bent, false);
+        if (scene.equals("rotation_fixed") || scene.equals("rotation_xyz")) {
+            var source = scene.equals("rotation_fixed") ? baseline : model;
+            var crest = EquipmentData.builder().asset(ResourceKey.parse("example:crest"))
+                .slot(EquipmentSlot.HEAD).color(0xE62735).build();
+            render(base, source.equipment(crest), false, false);
+            return;
+        }
         if (Set.of("classic", "slim", "bare", "joint", "empty").contains(scene)) return;
         if (scene.equals("pumpkin") || scene.equals("skull")) {
             boolean skull = scene.equals("skull");
@@ -341,7 +359,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         }
         var asset = switch (scene) {
             case "red", "blue" -> "leather";
-            case "knight" -> "example:knight";
+            case "knight", "knight_joint" -> "example:knight";
             case "second" -> "second:knight";
             case "sentry", "glint" -> "netherite";
             case "spire" -> "diamond";
@@ -351,12 +369,12 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             if (scene.equals("turtle_scute") && slot != EquipmentSlot.HEAD) continue;
             var data = EquipmentData.builder().asset(ResourceKey.parse(asset)).slot(slot);
             switch (scene) {
-                case "red", "knight" -> data.color(0xE62735);
+                case "red", "knight", "knight_joint" -> data.color(0xE62735);
                 case "blue", "second" -> data.color(0x2868ED);
                 case "sentry", "glint" -> data.trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"));
                 case "spire" -> data.trim(ResourceKey.parse("spire"), ResourceKey.parse("redstone"));
             }
-            render(base, model.equipment(data.build()), false, scene.equals("glint") && slot == EquipmentSlot.CHEST);
+            render(base, model.equipment(data.build()), bent, scene.equals("glint") && slot == EquipmentSlot.CHEST);
         }
     }
 

@@ -6,6 +6,7 @@ import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinLayer;
@@ -28,6 +29,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class PlayerModelTest {
     private static final PlayerModel MODEL = PlayerModel.builder().build();
+
+    @Test
+    void skinPixelOrderMatchesOriginalPresets() {
+        var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < 4096; i++) image.setRGB(i % 64, i / 64, (i % 3 * 127 << 24) | i);
+        var data = new StringBuilder();
+        for (var model : List.of(MODEL, PlayerModel.builder().binaryOverlays(true).build())) {
+            for (var type : SkinType.values()) {
+                model.skin(image, type).parts().forEach((limb, part) -> data.append(limb)
+                    .append(part.itemModel()).append(part.colors()).append(part.floats()).append(part.flags()));
+            }
+        }
+        assertEquals(
+            "ce45c33215b381ce427c726bc2fbfd11530d8389de11c06fe9214c286e09e2d6",
+            Pack.digest("SHA-256", data.toString().getBytes(StandardCharsets.UTF_8))
+        );
+    }
 
     @Test
     void presetAndOverlayIndices() {
@@ -105,7 +123,7 @@ public class PlayerModelTest {
         assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().naming(name -> "same").build());
     }
 
-    static String fingerprint(PlayerModel model) throws NoSuchAlgorithmException {
+    public static String fingerprint(PlayerModel model) throws NoSuchAlgorithmException {
         var digest = MessageDigest.getInstance("SHA-256");
         for (var resource : model.resources()) {
             digest.update(resource.path().getBytes(StandardCharsets.UTF_8));

@@ -2,7 +2,67 @@
 
 2026년 12월 14일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
-## 패키지와 파서 리팩토링 검증
+## 내장 프리셋 Java 이관
+
+[SkinPreset](../library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java)은 스킨의 기본 레이어와 오버레이 시작점, 관절별 크기와 분할 위치로 면별 UV를 계산한다. DynamicUV `f79e56d52a0b48875f55708d4d37a1921b8938ce`의 [TestPlugin.java](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/test-plugin/src/main/java/kr/toxicity/library/dynamicuv/test/TestPlugin.java), `UVElement`, `UVFace`와 BetterModel v3의 `SkinManagerImpl.kt`를 로컬에서 대조했다. 북·남·동·서·위·아래 순서와 U 우선 순회를 유지했다.
+
+[ArmorPreset](../library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java)은 점과 UV, 면을 레코드로 선언한다. 좌우 UV 반전은 공유하고 양팔의 원점 차이, 오른쪽 허벅지 안쪽 UV, 안팎 면의 순서를 보존했다. 종아리는 슬롯에 따라 레깅스와 부츠를 분리하고 각각 기존 출력 텍스처 `#0`을 사용한다. 컴파일할 때마다 새 면과 요소를 생성한다. 공유 JSON을 수정하지 않는다. 기존 `skin.json`, 아머 JSON 10개와 `Inputs.preset()`을 제거했다.
+
+### 이관 전후 동등성
+
+경로순으로 각 엔트리의 UTF-8 경로와 원본 바이트를 SHA-256에 넣었다. 기존 JSON 구현, 이관한 라이브러리, 패키지를 재배치한 소비자 JAR에서 세 버전의 결과가 모두 일치했다.
+
+| 공식 에셋 | 엔트리 수 | SHA-256 |
+| --- | ---: | --- |
+| 1.21.4 | 2,861 | `f652dd7b7b34edaa58218aa38ec2bd531c61ac31a983aa102afb761a7736bb75` |
+| 26.3 | 2,875 | `db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4` |
+| 26.4 | 2,875 | `db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4` |
+
+- `PlayerModelTest.skinPixelOrderMatchesOriginalPresets`는 4,096개 픽셀에 서로 다른 RGB를 지정한다. 클래식·슬림 12관절의 모델 키와 색상, 알파 수치, 이진 플래그를 기존 구현의 기준값과 대조했다.
+- `VanillaTest.layersDyeTrimAndSlotIsolation`은 공식 JAR이 없어도 실행된다. 같은 빌더로 두 번 생성한 팩이 기존 오프라인 기준값 `4ac758a29959de54819228dd275a10f4171ab4a0048dfc5fc4c593cc899ca137`과 일치했다.
+- `node verification/consumer/verify.mjs`는 일반 소비자와 Shadow 소비자를 모두 실행한다. PlayerModel을 `consumer.shaded.playermodel`로, Gson을 `consumer.shaded.gson`으로 옮겼다. 프리셋 경로 설정 없이 스킨과 커스텀 장비를 생성하고 바닐라 레깅스 파츠 5개를 확인했다. 라이브러리·플러그인·소비자 JAR 모두 기존 프리셋 JSON이 없었다. 추가로 Java 21에서 `consumer-all.jar`만 클래스패스에 올려 위 공식 에셋을 검사했다. Shadow가 JOML의 Kotlin 모듈 메타데이터 중복 정책을 경고했다. Java 소비자 실행은 통과했다.
+- MCTest 26.4에서 이관 전후 합친 팩 SHA-1은 `229fa80a5c1b076e15585652853f2750e10e58e9`로 동일했다. 움직이는 하늘이 포함된 상단 148행을 제외하면 43장 중 33장은 모든 픽셀이 일치했다. 나머지 10장은 날개, 광택, 네이티브 마네킹 비교 영역에서 차이가 있었다. 클래식·슬림, 아머 재질, 염색과 트림 장면에서 장착 위치나 형상의 변화를 발견하지 못했다. 1.21.4와 26.3은 팩 데이터로 검증했다.
+
+## 커스텀 아머 자유 회전 검증
+
+BetterModel v3 커밋 `97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f`의 [CubeRotationGroups](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/data/blueprint/CubeRotationGroups.java)와 [BlueprintElement](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/data/blueprint/BlueprintElement.java)를 로컬 소스에서 대조했다. JOML의 `Quaterniond`와 Java 컬렉션을 사용했다. 공개 API, CMD, 런타임 의존성은 유지했다.
+
+1.21.4에서는 슬롯과 관절별로 부모 변환까지 적용한 큐브를 모은 뒤 모델 JSON을 만든다. 전체 회전을 고정 회전과 요소 회전의 곱으로 분해한다. 회전 없음과 각 축의 ±22.5°, ±45°를 합쳐 13개 후보를 검사한다. `q`와 `-q`를 같은 방향으로 비교한다. 아이템 중심을 기준으로 고정 회전을 역적용하고, 팽창량까지 반영한 좌표가 허용 범위를 벗어나면 그 후보를 제외한다. 26.3과 26.4에서는 기존 XYZ 요소 회전을 사용한다.
+
+### 회귀 검사
+
+| 검사 | 결과 |
+| --- | --- |
+| 동일 축의 큐브 8개 | 변경 전 모델 7개, 변경 후 2개. 가장 많은 큐브를 먼저 선택하는 방식만 쓰면 3개가 필요한 사례다. |
+| 중첩 다축 [장식 모델](mctest/rotations.bbmodel) | 변경 전 모델 3개, 변경 후 1개. 26.4 XYZ 결과와 꼭짓점 24개를 비교해 거리 오차가 각각 1e-8 모델 픽셀 이하였다. UV, 면 회전, 텍스처, 염색 인덱스도 일치했다. |
+| 동등 회전과 순서 | 부호가 반대인 쿼터니언, 360° 차이, 허용 단일 축 회전, 반복 컴파일 및 역순 입력을 검사했다. 역순에서도 선택한 고정 회전 집합이 같았다. 그룹 내 큐브와 그룹의 첫 등장 순서는 원본을 따른다. |
+| 좌표 경계 | 35° 고정 회전으로는 범위를 벗어나는 큐브를 -10° 고정 회전과 45° 요소 회전으로 배치했다. 모든 후보가 불가능한 경우 큐브 UUID를 포함한 오류를 확인했다. |
+| 대형 모델 | 연결된 큐브 1,024개를 누락 없이 출력했다. 최종 로컬 빌드의 해당 JUnit 테스트는 0.157초가 걸렸다. 단일 실행 측정값이다. |
+
+같은 후보 집합과 중복 커버를 제거한 뒤 연결 성분별로 탐욕 해를 구한다. 남은 큐브 수와 함께 묶을 수 없는 큐브 수를 하한으로 사용하고 방문 상태를 기억한다. 서로 다른 후보 집합이 256개를 넘는 연결 성분은 탐욕 해를 사용한다. 슬롯별 관절 하나당 탐색 상태를 50,000개로 제한했다. 한도에 도달하면 그때까지 찾은 해를 사용하므로 최소 그룹 수는 보장하지 않는다.
+
+### 실제 클라이언트 비교
+
+같은 장식과 스킨을 26.4 클라이언트에서 비교했다. 1.21.4 형식의 모델은 별도 네임스페이스에 넣었다. **1.21.4 클라이언트 자체는 실행하지 않았다.** 두 장면에서 각각 스킨 12개와 장비 1개를 확인했다.
+
+| 시점 | 스킨 대조 | 26.4 XYZ | 1.21.4 FIXED | 장식 영역의 차이 | RGB가 다른 픽셀 |
+| --- | --- | --- | --- | --- | --- |
+| 정면 | [스킨](evidence/classic-front.png) | [XYZ](evidence/rotation_xyz-front.png) | [FIXED](evidence/rotation_fixed-front.png) | 2,800개 중 0개 | 2,075개 |
+| 측면 | [스킨](evidence/classic-side.png) | [XYZ](evidence/rotation_xyz-side.png) | [FIXED](evidence/rotation_fixed-side.png) | 866개 중 0개 | 362개 |
+
+원본 PNG에서 왼쪽 위를 원점으로 x 525–754, y 115–279 영역을 검사했다. 스킨만 있는 화면과 다른 픽셀을 각 장식의 영역으로 잡았다. 두 영역의 대칭차는 정면과 측면 모두 0이었다. 장착 위치와 외곽선은 일치했지만 일부 면의 밝기는 달랐다. 26.4의 `FaceBakery.calculateFacing`은 모델을 구울 때 면의 법선을 축 방향으로 변환한다. 회전 일부를 표시 단계로 옮기면 이 방향에 따른 음영이 달라질 수 있다. RGB까지 동일하다는 판정은 하지 않았다.
+
+## 커스텀 아머 본 태그 검증
+
+BetterModel 로컬 저장소의 v3 커밋 `97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f`에서 [BoneTags와 BoneTagRegistry](https://github.com/toxicity188/BetterModel/tree/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/bone), [PlayerLimb](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/player/PlayerLimb.java)를 대조했다. 라이브러리는 플레이어 관절 태그 12개와 염색용 `dyed`만 해석한다. 동적 레지스트리나 BetterModel 의존성을 추가하지 않았다.
+
+슬롯 아래에서 그룹명 앞쪽의 태그를 대소문자 구분 없이 읽는다. 마지막 단어는 이름으로 남긴다. 일반 단어가 나오면 태그 해석을 끝낸다. 아직 관절이 정해지지 않았다면 기존 `head`, `left_arm` 같은 그룹명도 허용한다. 그룹에 태그가 없으면 부모 관절을 유지한다. 새 태그는 해당 하위 트리의 관절만 바꾼다. 염색과 부모 변환은 계속 상속한다.
+
+- **회귀 검사 통과** — 기존 컴파일러에서 신규 검사 2개가 실패하는 것을 먼저 확인했다. 수정 후 중첩 관절, 같은 관절의 복수 그룹, 염색 순서와 상속, 형제 그룹 격리, 부모 회전, 표준 피벗, UV를 검사했다. `ph_dyed_pc_mask`는 상충하는 그룹명으로, 귀속 관절이 없는 큐브는 UUID로 오류를 구분했다.
+- **팩 호환성 확인** — 기존 예제의 그룹명만 바꿨을 때 예제와 템플릿의 합산 SHA-256은 `8f7bd3b8de4c29f2fd7f0ff79c768a3602affb9e21dc580fe14355a9f06c443d`로 유지됐다. 양팔과 허리, 다리까지 12관절 전체에 장비를 추가한 뒤에는 `248be23fa8c11fdae20939a2dd8ca8169f64f15993c3f5dc4618366061149fbd`다. `node verification/template.mjs` 재실행 전후 파일이 일치했다.
+- **정적 장착 통과** — 슬롯별로 투구 1개, 흉갑 6개, 레깅스 3개, 부츠 2개의 관절 집합을 검사했다. MCTest에서 `knight`와 `knight_joint` 각각 스킨 12개와 장비 12개가 표시됐다. 아래 사진에서 기본 자세와 90° 굽힘 자세를 대조했다. 임의 큐브를 자동 절단하지 않았다.
+
+## 이전 패키지와 파서 리팩토링 검증
 
 공개 진입점 `PlayerModel`은 유지했다. 기존 단일 패키지에서 이동한 타입은 [패키지 이관표](../README.md#package-migration)에 따라 import를 고치고 다시 컴파일해야 한다. 기존 소비자 바이너리와 호환되지 않는다. 좌표와 버전은 바꾸지 않았다.
 
@@ -12,12 +72,12 @@ BetterModel v3의 `api/src/main/java/kr/toxicity/model/api/data/raw`에서 `Mode
 - 남은 경고는 Paper의 실험적 `CustomModelDataComponent` 사용 6건과 `compileOnly(libs.paper)`의 전이 의존성 4건이다. IDEA가 표시한 대상은 Guava, Log4j API, Plexus Utils, Commons Lang이다. 서버 제공 API 및 버전을 유지했고 경고를 억제하지 않았다. 라이브러리와 단위 테스트에는 경고가 없다.
 - 독립 소비자와 MCTest 빌드 스크립트는 루트 IDEA 프로젝트의 소스 범위 밖이다. 각각 Java 21 소비자 실행과 Loom 클라이언트 실행으로 검증했다. 검사는 파일별 MCP 결과를 합산했다.
 - 예제와 1.21.4, 26.3, 26.4 공식 클라이언트별로 정렬된 경로의 UTF-8 바이트와 파일 내용을 차례로 SHA-256에 넣었다. 리팩토링 전후 네 결과가 일치했다. `BlockbenchTest`와 `ClientTest`에서 기준값을 검사한다. 인라인·참조 그룹 동등성, 숨긴 참조, 잘못된 숫자와 명시적 null 입력도 검사했다.
-- 최종 빌드로 MCTest 19개 장면을 다시 실행했다. 팩 로드 1회, SHA-1은 아래 기존 기록과 일치했다. `verification/mctest/run/mctest/screenshots/`의 새 PNG 33장을 기존 `verification/evidence/`와 비교했다. 23장은 화면 상단 148행을 제외한 모든 픽셀이 일치했다. 나머지 10장은 날개, 광택, 네이티브 비교 장면이다. 육안으로 형상이나 장착 위치의 회귀를 발견하지 못했다. 기존 캡처는 그대로 보존했다.
+- 이전 리팩토링 당시 MCTest 19개 장면을 실행했다. 팩 로드 1회, SHA-1은 `bf5850bd662b3f6b13c65c02fbf22484ed3f5b93`이었다. PNG 33장을 기존 자료와 비교했다. 23장은 화면 상단 148행을 제외한 모든 픽셀이 일치했다. 나머지 10장은 날개, 광택, 네이티브 비교 장면이다. 육안으로 형상이나 장착 위치의 회귀를 발견하지 못했다.
 
 ## 구현 결과
 
 - **구현 및 검증 완료** — Java 21 라이브러리, Java 25 Paper 플러그인, 리소스팩 컴파일, 런타임 스킨·장비 조회, 네임스페이스, 염색, 트림, 별도 날개 모델, 정적 Blockbench 장비, 독립 소비자 실행.
-- **실제 화면 검증 완료** — Paper 26.3 빌드 277, BetterModel 3.8.0, ViaVersion 5.13.0, Minecraft 26.4 클라이언트. [원본 PNG 33장](evidence/)과 [재현 절차](mctest/README.md)를 보관했다.
+- **실제 화면 검증 완료** — Paper 26.3 빌드 277, BetterModel 3.8.0, ViaVersion 5.13.0, Minecraft 26.4 클라이언트. [원본 PNG 43장](evidence/)과 [재현 절차](mctest/README.md)를 보관했다.
 - **실패한 조합** — Paper 26.4 빌드 67에서 PlayerModelTest 단독 전시는 실행됐다. BetterModel 3.9.0 개발 JAR은 Cloud 명령 초기화 중 `ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos`로 비활성화됐다. 사용자 지시에 따라 26.3 서버와 ViaVersion으로 전환했다. 기존 26.4 월드를 열지 않고 `gallery263`을 생성했다.
 - **미검증** — 1.21.4 네이티브 렌더링은 [MCTest 배포 저장소](https://maven.coolerpromc.com/releases/com/coolerpromc/mctest/)의 `mctest-fabric-1.21.4/maven-metadata.xml`이 HTTP 404여서 실행하지 않았다. 26.3은 서버와 공식 에셋을 검사했고, 네이티브 26.3 클라이언트는 별도 실행하지 않았다. GitHub Actions 원격 실행과 실제 외부 Maven 게시는 수행하지 않았다.
 
@@ -69,26 +129,26 @@ MIT 소스 귀속은 [NOTICE](../NOTICE)에 보존했다. jpenilla 두 프로젝
 Windows 11, Java 25.0.4.1, 라이브러리 Java 21 도구 체인, Gradle 9.9.4, Node 24.13.1. Gson 2.15.0, JOML 1.10.9, JetBrains annotations 26.1.0, JUnit 6.1.3, Shadow 9.6.1, run-paper 3.1.0, resource-factory 1.5.0을 사용했다.
 
 ```powershell
-.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository
-.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --rerun-tasks
-node verification/consumer/verify.mjs --download
+node verification/template.mjs
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=.gradle/research" --rerun-tasks --offline
+node verification/consumer/verify.mjs
 .\gradlew.bat :test-plugin:runServer --console=plain --no-configuration-cache
 .\gradlew.bat -p verification/mctest runClient --console=plain
 node verification/mctest/control.mjs connect key=f1 capture
 git diff --check
 ```
 
-- 오프라인 `test check --offline`에서 자동 테스트 10개 통과, 로컬 JAR이 필요한 1개는 조건부 제외. 실제 JAR을 지정한 전체 빌드에서 11개 통과, 실패·제외 0개. Gradle 태스크 20개 실행. Javadoc 경고 0개. 테스트 플러그인에는 별도 JUnit 테스트가 없고 실제 클라이언트로 검사했다.
+- 실제 JAR을 지정한 전체 빌드에서 20개 통과, 실패·제외 0개. Gradle 태스크 20개 실행. Javadoc 경고 0개. 테스트 플러그인에는 별도 JUnit 테스트가 없고 실제 클라이언트로 검사했다. IDEA 검사에서 변경된 라이브러리와 테스트는 경고가 없었다. 플러그인의 기존 Paper 실험 API 및 전이 의존성 경고는 남아 있다.
 - Blockbench 4·5, 중첩 회전과 UV, 외부·내장 PNG, 중복·잘못된 UUID, 경로 이탈, 비정상 수치, 제한 초과, 입력·출력 복사, 정렬과 참조 폐쇄성, 팔레트와 마스크, 해시 불일치·HTTP 실패·캐시 교체를 확인했다.
 - 공식 [Mojang 버전 목록](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json)에서 지정 버전으로 받은 JAR의 SHA-1을 대조했다. 1.21.4 `a7e5a6024bfd3cd614625aa05629adf760020304`에서 2,861개, 26.3 `e877b6a07acd633fb3bb475002175cec036e7b87`와 26.4 `4c2bf9e253762186ec9d85a4583ace96caa2a82e`에서 각각 2,875개 엔트리를 생성했다. 각 JAR의 version.json, equipment, items, 팔레트와 아틀라스를 확인했다. 26.4의 CuboidRotation, ElytraModel, WingsLayer, AvatarRenderer도 대조했다.
-- 독립 Java 21 소비자는 로컬 Maven 좌표로 해석했다. 스킨과 커스텀 모델 리소스 1,599개, 공식 다운로드 후 바닐라 포함 2,875개를 확인했다. POM 런타임 의존성은 Gson과 JOML이다. 클래스 파일 버전 65, 소스·Javadoc JAR, MIT 고지, 플러그인 descriptor와 재배치한 Gson을 검사했다. Paper가 제공하는 JOML과 BetterModel 클래스는 플러그인에 중복 포함하지 않았다.
-- 라이브러리 JAR SHA-256 `58528086dda8007063c0bbff0eb77ef380e7a57bd437812a43d9ec04b7e70ac1`. 테스트 플러그인 JAR SHA-256 `6e7b7a0d0f91d99ad610261c8cf27eaf7b2c41d3346ffbec4bcdfcef1ca9ac39`.
+- 독립 Java 21 소비자는 로컬 Maven 좌표로 스킨과 커스텀 모델 리소스 1,608개를 확인했다. POM 런타임 의존성은 Gson과 JOML이다. 소스·Javadoc JAR과 플러그인 내 `paper-plugin.yml`, `knight.bbmodel`을 확인했다.
+- 라이브러리 JAR SHA-256 `7e387259aa5368978a2d5772c1e5d2023969209d0c048f03a0ac2e8d567a9177`. 테스트 플러그인 JAR SHA-256 `19928c6c266eff8d86258061014ad911c0bf0f81503d6378aa04428760a2d05b`.
 
 ## MCTest 화면 검사
 
-최종 서버 로그에서 장면 명령 19개와 팩 로드 성공 1회를 확인했다. 정면·후면·측면·근접 촬영을 합쳐 원본 PNG 33장을 보관했다. 최종 JAR 재실행에서도 같은 팩 SHA-1과 장면 구성을 확인했다. 전시대 정리 후 서버와 클라이언트는 모두 정상 종료했다.
+서버 로그에서 장면 23개와 팩 로드 성공 1회를 확인했다. 프리셋 이관 후 촬영한 43장은 이관 직전 캡처와 비교했다. 저장소에는 기존 검증 사진을 유지했다. 전시대 정리 후 서버와 클라이언트는 모두 정상 종료했다.
 
-Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, Loom 1.19.7, MCTest 26.4.0.1, mctest-mcp 0.4.0. 해상도 1280×720, GUI 배율 2, 기본 FOV, 렌더 거리 16, 서버 시야 5, 정오·맑음, 디스플레이 밝기 15/15를 사용했다. 카메라는 지면 위 1블록, 기본 거리 2.12블록이다. 정면 yaw 180°, 후면 0°, 측면 90°다. 팩 형식 104.0, BetterModel과 합친 ZIP SHA-1은 `bf5850bd662b3f6b13c65c02fbf22484ed3f5b93`이다. 서버의 ACCEPTED, DOWNLOADED, SUCCESSFULLY_LOADED 이벤트를 확인했다.
+Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, Loom 1.19.7, MCTest 26.4.0.1, mctest-mcp 0.4.0. 해상도 1280×720, GUI 배율 2, 기본 FOV, 렌더 거리 16, 서버 시야 5, 정오·맑음, 디스플레이 밝기 15/15를 사용했다. 카메라는 지면 위 1블록, 기본 거리 2.12블록이다. 정면 yaw 180°, 후면 0°, 측면 90°다. 팩 형식 104.0, BetterModel과 합친 ZIP SHA-1은 `229fa80a5c1b076e15585652853f2750e10e58e9`이다. 서버의 ACCEPTED, DOWNLOADED, SUCCESSFULLY_LOADED 이벤트를 확인했다.
 
 | 장면 | 판정과 관찰 |
 | --- | --- |
@@ -96,7 +156,9 @@ Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, Loom 1.19.7, MCTest 26.4.0.1, mct
 | [BetterModel 정면](evidence/reference-front.png), [후면](evidence/reference-back.png) | 통과. 같은 스킨으로 얼굴과 몸통, 팔의 띠, 다리의 좌우 방향을 대조했다. 투시 차이가 있어 픽셀 단위 일치 판정은 하지 않았다. |
 | [기본 재질](evidence/materials-front.png), [추가 재질](evidence/materials2-front.png), [마네킹](evidence/vanilla-front.png) | 통과. 철·다이아몬드·네더라이트·금·구리·사슬·가죽과 거북 투구 확인. 기존 템플릿의 어깨 비대칭과 목 부근 스킨 노출은 바닐라 마네킹과 다르다. |
 | [염색](evidence/dye-front.png), [트림](evidence/trim-front.png) | 통과. 기본 가죽과 적색·청색, 고정색 장식, 금색 sentry와 레드스톤 spire 확인. 8단계 인덱스는 데이터 테스트로 검사했다. |
-| [커스텀 근접](evidence/custom-close.png), [관절](evidence/joint-side.png) | 통과. 2개 네임스페이스, 금색 장식, 다른 염색, 중첩 회전 보석, 한쪽 어깨, 팔꿈치와 무릎 90° 확인. |
+| [기본 정면](evidence/knight-front.png), [측면](evidence/knight-side.png), [후면](evidence/knight-back.png) | 통과. 머리띠, 가슴판, 양쪽 어깨와 팔 보호대, 허리띠, 골반과 양쪽 허벅지 장식, 부츠의 위치를 확인했다. |
+| [굽힘 정면](evidence/knight_joint-front.png), [측면](evidence/knight_joint-side.png), [후면](evidence/knight_joint-back.png), [스킨 대조](evidence/joint-side.png) | 통과. 팔꿈치와 무릎을 90° 굽혔다. 팔 보호대는 앞쪽, 부츠는 뒤쪽으로 스킨과 함께 회전했다. 어깨와 허벅지 장식은 제자리를 유지했다. |
+| [염색 비교](evidence/custom-close.png), [정면](evidence/custom-front.png), [후면](evidence/custom-back.png) | 통과. 두 네임스페이스의 보석, 가슴판, 팔 보호대는 빨강과 파랑으로 달라졌다. 금색 테두리와 어깨는 원색을 유지했다. |
 | [날개 대조](evidence/elytra-back.png), [측면](evidence/folded-side.png), [펼침](evidence/spread-back.png) | 통과. 마네킹과 접힌 날개 윤곽·높이를 대조했다. 펼침은 소비자가 지정한 정적 자세다. |
 | [머리와 glint](evidence/native-front.png) | 통과. 호박과 스컬의 앞면, 흉갑과 팔 장비의 glint를 확인했다. 스킨과 다른 슬롯은 분리했다. |
 | [적색](evidence/red-front.png), [청색](evidence/blue-front.png), [트림](evidence/sentry-front.png), [해제](evidence/empty-front.png) | 통과. 한 번 로드한 팩으로 선택을 변경했다. 새 장면에서 디스플레이를 다시 생성한다. |
@@ -107,4 +169,4 @@ Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, Loom 1.19.7, MCTest 26.4.0.1, mct
 
 26.4 회색조 트림은 Java 색 공간 변환으로 원본 192가 225로 바뀌었다. 원본 샘플을 읽고 기준 팔레트와 매칭해 수정했다. 눈으로만 8색을 구분하지 않고 회귀 테스트로 고정했다. 클라이언트에는 오프라인 프로필의 Realms 인증 경고와 `minecraft:end_of_frame` 후처리 경고가 있었다. 갤러리 리소스 파싱 실패나 누락 텍스처 오류는 관찰되지 않았다.
 
-정적 큐브와 명시적 관절만 지원한다. 사용자 모델에 임의 트림을 추론하지 않는다. 메시·IK·자동 관절 절단·애니메이션 엔진·서버 정책은 구현하지 않았다. 모든 버전 및 임의 팩에 대한 호환성을 보증하지 않는다. 1.21.4의 FIXED 회전 분해는 데이터 검사만 통과했다. 결정성은 라이브러리 엔트리를 기준으로 하며 외부 BetterModel 팩 변경은 합친 ZIP 해시에 영향을 줄 수 있다.
+정적 큐브와 명시적 관절만 지원한다. 사용자 모델에 임의 트림을 추론하지 않는다. 메시·IK·자동 관절 절단·애니메이션 엔진·서버 정책은 구현하지 않았다. 모든 버전 및 임의 팩에 대한 호환성을 보증하지 않는다. 결정성은 라이브러리 엔트리를 기준으로 하며 외부 BetterModel 팩 변경은 합친 ZIP 해시에 영향을 줄 수 있다.

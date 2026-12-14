@@ -1,13 +1,13 @@
 package io.github.toxicity188.playermodel.skin;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinPreset.Face;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.awt.image.BufferedImage;
@@ -35,14 +35,14 @@ public final class Skins {
 
     public Skins(Pack pack, boolean binary) {
         this.binary = binary;
-        var uv = Inputs.preset("skin.json");
         var white = pixel(pack, 0xFFFFFFFF);
         var translucent = binary ? white : pixel(pack, 0x80FFFFFF);
         for (var limb : PlayerLimb.values()) {
-            var normal = compile(pack, limb, limb.name(), uv, white, translucent);
+            var preset = SkinPreset.of(limb, SkinType.CLASSIC);
+            var narrow = SkinPreset.of(limb, SkinType.SLIM);
+            var normal = compile(pack, limb, limb.name(), preset, white, translucent);
             classic.put(limb, normal);
-            var name = "SLIM_" + limb;
-            slim.put(limb, uv.has(name) ? compile(pack, limb, name, uv, white, translucent) : normal);
+            slim.put(limb, narrow.equals(preset) ? normal : compile(pack, limb, "SLIM_" + limb, narrow, white, translucent));
         }
     }
 
@@ -58,13 +58,12 @@ public final class Skins {
         int base
     ) {}
 
-    private Part compile(Pack pack, PlayerLimb limb, String name, JsonObject table, String white, String translucent) {
-        var layers = table.getAsJsonArray(name);
+    private Part compile(Pack pack, PlayerLimb limb, String name, SkinPreset preset, String white, String translucent) {
         boolean head = limb == PlayerLimb.HEAD;
         boolean torso = limb.layer() == SkinLayer.JACKET;
-        int width = head || torso ? 8 : name.startsWith("SLIM") ? 3 : 4;
-        int height = head ? 8 : torso ? 4 : 6;
-        int depth = head ? 8 : 4;
+        int width = preset.width();
+        int height = preset.height();
+        int depth = preset.depth();
         var models = new JsonArray();
         var pixels = new ArrayList<Integer>();
         int base = 0;
@@ -76,39 +75,39 @@ public final class Skins {
             double top = 8 + (head || torso ? height * 0.9375 : 0) + inflate;
             var elements = new JsonArray();
             var tints = new JsonArray();
-            // The preset preserves DynamicUV enum order. U is the outer loop.
-            for (var entry : layers.get(layer).getAsJsonObject().entrySet()) {
+            for (var entry : preset.faces(layer != 0).entrySet()) {
                 var face = entry.getKey();
-                var uv = entry.getValue().getAsJsonArray();
-                boolean side = face.equals("east") || face.equals("west");
-                boolean cap = face.equals("up") || face.equals("down");
+                var faceName = face.name().toLowerCase(Locale.ROOT);
+                var uv = entry.getValue();
+                boolean side = face == Face.EAST || face == Face.WEST;
+                boolean cap = face == Face.UP || face == Face.DOWN;
                 int columns = side ? depth : width;
                 int rows = cap ? depth : height;
                 for (int u = 0; u < columns; u++) {
                     for (int v = 0; v < rows; v++) {
                         int index = pixels.size();
-                        pixels.add(uv.get(0).getAsInt() + u + 64 * (uv.get(1).getAsInt() + v));
+                        pixels.add(uv.u() + u + 64 * (uv.v() + v));
                         double dx = 2 * x / width;
                         double dy = 2 * y / height;
                         double dz = 2 * z / depth;
                         double left = switch (face) {
-                            case "east" -> 8 + x;
-                            case "west" -> 8 - x;
-                            case "south" -> 8 - x + u * dx;
+                            case EAST -> 8 + x;
+                            case WEST -> 8 - x;
+                            case SOUTH -> 8 - x + u * dx;
                             default -> 8 + x - (u + 1) * dx;
                         };
-                        double bottom = cap ? top - (face.equals("up") ? 0 : 2 * y) : top - (v + 1) * dy;
+                        double bottom = cap ? top - (face == Face.UP ? 0 : 2 * y) : top - (v + 1) * dy;
                         double near = switch (face) {
-                            case "north" -> 8 - z;
-                            case "south" -> 8 + z;
-                            case "east" -> 8 + z - (u + 1) * dz;
-                            case "west" -> 8 - z + u * dz;
+                            case NORTH -> 8 - z;
+                            case SOUTH -> 8 + z;
+                            case EAST -> 8 + z - (u + 1) * dz;
+                            case WEST -> 8 - z + u * dz;
                             default -> 8 + z - (v + 1) * dz;
                         };
                         var element = object(
                             "from", List.of(left, bottom, near),
                             "to", List.of(left + (side ? 0 : dx), bottom + (cap ? 0 : dy), near + (side || cap ? dz : 0)),
-                            "faces", object(face, object("uv", List.of(0, 0, 16, 16), "texture", "#0", "tintindex", layer == 0 ? index : 0))
+                            "faces", object(faceName, object("uv", List.of(0, 0, 16, 16), "texture", "#0", "tintindex", layer == 0 ? index : 0))
                         );
                         if (layer == 0) {
                             elements.add(element);

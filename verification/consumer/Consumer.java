@@ -7,7 +7,9 @@ import io.github.toxicity188.playermodel.skin.SkinType;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 
 import java.awt.image.BufferedImage;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Map;
 
 public final class Consumer {
     public static void main(String[] args) {
@@ -29,9 +31,20 @@ public final class Consumer {
             throw new AssertionError("Unexpected pack path");
         }
         System.out.println(head.itemModel() + " " + chest.itemModel() + " resources=" + model.resources().size());
+        var texture = model.resources().stream().filter(entry -> entry.path().endsWith(".png")).findFirst().orElseThrow();
+        var definition = """
+            {"layers":{"humanoid":[{"texture":"test:suit"}],"humanoid_leggings":[{"texture":"test:suit"}]}}
+            """;
+        var assets = VanillaAssets.of("26.4", Map.of(
+            "assets/test/equipment/suit.json", definition.getBytes(StandardCharsets.UTF_8),
+            "assets/test/textures/entity/equipment/humanoid/suit.png", texture.bytes(),
+            "assets/test/textures/entity/equipment/humanoid_leggings/suit.png", texture.bytes()
+        ));
+        var armor = PlayerModel.builder().vanillaAssets(assets).build();
+        var leggings = armor.equipment(EquipmentData.builder().asset(ResourceKey.parse("test:suit")).slot(EquipmentSlot.LEGS).build());
+        if (leggings.parts().size() != 5) throw new AssertionError("Incomplete leggings");
         if (args.length == 2) {
-            var assets = VanillaAssets.download("26.4", Path.of(args[1]));
-            var full = PlayerModel.builder().vanillaAssets(assets).build();
+            var full = PlayerModel.builder().vanillaAssets(VanillaAssets.download("26.4", Path.of(args[1]))).build();
             System.out.println("Verified client resources=" + full.resources().size());
         }
     }

@@ -1,0 +1,100 @@
+{
+    "meta": {
+        "format_version": "4.10",
+        "model_format": "free"
+    },
+    "resolution": {
+        "width": 16,
+        "height": 16
+    },
+    "textures": [
+        {
+            "id": "0",
+            "name": "0.png",
+            "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4v9UYAASeAeh6hJ3eAAAAAElFTkSuQmCC"
+        },
+        {
+            "id": "1",
+            "name": "1.png",
+            "source": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"
+        }
+    ],
+    "elements": [
+        {
+            "uuid": "ab000000-0000-4000-8000-000000000000",
+            "name": "ray0",
+            "from": [-0.55, 27, -5.45],
+            "to": [0.55, 30, -4.55],
+            "inflate": 0.05,
+            "origin": [0, 27, -5],
+            "rotation": [0, 0, -45],
+            "faces": {
+                "north": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "south": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "up": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "down": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "west": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "east": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 }
+            }
+        },
+        {
+            "uuid": "ab000000-0000-4000-8000-000000000001",
+            "name": "ray1",
+            "from": [-0.55, 27, -5.45],
+            "to": [0.55, 30.8, -4.55],
+            "inflate": 0.05,
+            "origin": [0, 27, -5],
+            "rotation": [0, 0, 0],
+            "faces": {
+                "north": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 },
+                "south": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 },
+                "up": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 },
+                "down": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 },
+                "west": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 },
+                "east": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 0 }
+            }
+        },
+        {
+            "uuid": "ab000000-0000-4000-8000-000000000002",
+            "name": "ray2",
+            "from": [-0.55, 27, -5.45],
+            "to": [0.55, 30, -4.55],
+            "inflate": 0.05,
+            "origin": [0, 27, -5],
+            "rotation": [0, 0, 45],
+            "faces": {
+                "north": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "south": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "up": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "down": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "west": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 },
+                "east": { "uv": [0, 4, 8, 12], "rotation": 90, "texture": 1 }
+            }
+        }
+    ],
+    "outliner": [
+        {
+            "uuid": "ab000000-0000-4000-8000-000000000003",
+            "name": "helmet",
+            "children": [
+                {
+                    "uuid": "ab000000-0000-4000-8000-000000000004",
+                    "name": "ph_crest",
+                    "origin": [0, 27, -5],
+                    "rotation": [15, 25, 10],
+                    "children": [
+                        {
+                            "uuid": "ab000000-0000-4000-8000-000000000005",
+                            "name": "dyed_rays",
+                            "children": [
+                                "ab000000-0000-4000-8000-000000000000",
+                                "ab000000-0000-4000-8000-000000000002"
+                            ]
+                        },
+                        "ab000000-0000-4000-8000-000000000001"
+                    ]
+                }
+            ]
+        }
+    ]
+}

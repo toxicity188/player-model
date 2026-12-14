@@ -19,6 +19,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,7 @@ class VanillaTest {
     }
 
     @Test
-    void layersDyeTrimAndSlotIsolation() {
+    void layersDyeTrimAndSlotIsolation() throws NoSuchAlgorithmException {
         var files = new HashMap<String, byte[]>();
         var image = new BufferedImage(8, 1, BufferedImage.TYPE_INT_ARGB);
         for (int x = 0; x < 8; x++) image.setRGB(x, 0, 0xFF000000 | x + 1);
@@ -57,6 +58,10 @@ class VanillaTest {
         files.remove("assets/test/textures/entity/equipment/humanoid/base.png");
         var model = builder.build();
         PlayerModelTest.closed(model);
+        // Original skin and armor JSON presets, including both foreleg textures.
+        var expected = "4ac758a29959de54819228dd275a10f4171ab4a0048dfc5fc4c593cc899ca137";
+        assertEquals(expected, PlayerModelTest.fingerprint(model));
+        assertEquals(expected, PlayerModelTest.fingerprint(builder.build()));
         var request = EquipmentData.builder().asset(ResourceKey.parse("test:nested/suit")).slot(EquipmentSlot.HEAD);
         assertEquals(0x112233, requireNonNull(model.equipment(request.build()).part(PlayerLimb.HEAD)).colors().getFirst());
         var legs = model.equipment(request.slot(EquipmentSlot.LEGS).build());

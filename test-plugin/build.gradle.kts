@@ -11,6 +11,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 tasks.processResources {
     from(rootProject.file("examples/assets/example/equipment/knight.bbmodel"))
+    from(rootProject.file("verification/mctest/rotations.bbmodel"))
 }
 
 repositories {

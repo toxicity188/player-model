@@ -14,12 +14,14 @@ import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4d;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -28,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static io.github.toxicity188.playermodel.pack.Pack.*;
 
@@ -40,9 +43,11 @@ import static io.github.toxicity188.playermodel.pack.Pack.*;
 public final class Blockbench {
     private static final Set<String> FACES = Set.of("north", "south", "east", "west", "up", "down");
     private static final String PNG = "data:image/png;base64,";
+    private static final Map<String, PlayerLimb> TAGS = Arrays.stream(PlayerLimb.values())
+        .collect(Collectors.toUnmodifiableMap(PlayerLimb::tag, limb -> limb));
     private final List<Texture> textures = new ArrayList<>();
     private final JsonObject bindings = new JsonObject();
-    private final Map<PlayerLimb, Map<List<Double>, JsonArray>> parts = new EnumMap<>(PlayerLimb.class);
+    private final Map<PlayerLimb, List<Cube>> parts = new EnumMap<>(PlayerLimb.class);
     private final Pack pack;
 
     private record Texture(
@@ -50,10 +55,25 @@ public final class Blockbench {
         double height
     ) {}
 
-    private record Cube(
-        JsonObject element,
-        List<Double> fixed
-    ) {}
+    record Cube(
+        BlockbenchData.Cube source,
+        Vector3d center,
+        Vector3d half,
+        Matrix4d transform,
+        boolean dyed
+    ) {
+        Vector3d local(Quaterniond fixed) {
+            if (fixed.x == 0 && fixed.y == 0 && fixed.z == 0) return center;
+            var point = new Vector3d(center).sub(8, 8, 8);
+            return fixed.transformInverse(point).add(8, 8, 8);
+        }
+
+        boolean fits(Vector3d point) {
+            return point.isFinite()
+                && point.x - half.x >= -16 && point.y - half.y >= -16 && point.z - half.z >= -16
+                && point.x + half.x <= 32 && point.y + half.y <= 32 && point.z + half.z <= 32;
+        }
+    }
 
     public static void directory(Equipment.Compiler compiler, Path directory) {
         try {
@@ -139,9 +159,10 @@ public final class Blockbench {
         }
         if (data.outliner().isEmpty()) throw new IllegalArgumentException("No equipment slots");
         for (var node : data.outliner()) {
-            if (!(node instanceof Group(var properties, var children))) {
+            if (!(node instanceof Group group)) {
                 throw new IllegalArgumentException("Expected slot group");
             }
+            var properties = group.properties();
             var slot = switch (Objects.requireNonNull(properties.name(), "Missing slot name")) {
                 case "helmet" -> EquipmentSlot.HEAD;
                 case "chestplate" -> EquipmentSlot.CHEST;
@@ -150,37 +171,68 @@ public final class Blockbench {
                 default -> throw new IllegalArgumentException("Unknown slot group " + properties.name());
             };
             parts.clear();
-            var transform = rotate(new Matrix4d(), properties);
-            for (var child : children) {
-                if (!(child instanceof Group branch)) throw new IllegalArgumentException("Expected limb group");
-                var limbGroup = branch.properties();
-                var name = Objects.requireNonNull(limbGroup.name(), "Missing limb name");
-                var limb = PlayerLimb.valueOf(name.toUpperCase(Locale.ROOT));
-                if (!limb.name().toLowerCase(Locale.ROOT).equals(name)) throw new IllegalArgumentException("Invalid limb " + name);
-                walk(branch, limb, rotate(transform, limbGroup), false);
-            }
+            walk(group, null, new Matrix4d(), false);
             if (parts.isEmpty()) throw new IllegalArgumentException("No visible cubes in " + slot);
             var definition = compiler.define(key, slot, Set.of());
-            parts.forEach((limb, batches) -> {
+            parts.forEach((limb, cubes) -> {
+                var placements = pack.baseline ? CubeRotationGroups.group(cubes) : List.<CubeRotationGroups.Placement>of();
+                var batches = new LinkedHashMap<Quaterniond, JsonArray>();
+                var identity = new Quaterniond();
+                for (int i = 0; i < cubes.size(); i++) {
+                    var cube = cubes.get(i);
+                    var placement = pack.baseline ? placements.get(i) : null;
+                    var fixed = placement == null ? identity : placement.fixed();
+                    try {
+                        batches.computeIfAbsent(fixed, ignored -> new JsonArray()).add(element(cube, placement));
+                    } catch (RuntimeException e) {
+                        throw new IllegalArgumentException(limb + " cube " + cube.source.properties().uuid() + ": " + e.getMessage(), e);
+                    }
+                }
                 var tints = new JsonArray();
                 tints.add(tint(0));
                 var models = new JsonArray();
-                batches.forEach((fixed, cubes) -> models.add(pack.model(cubes, bindings, tints, fixed)));
+                batches.forEach((fixed, elements) -> models.add(pack.model(elements, bindings, tints, display(fixed))));
                 definition.add(limb, models.size() == 1 ? models.get(0).getAsJsonObject() : composite(models));
             });
         }
     }
 
-    private void walk(Group node, PlayerLimb limb, Matrix4d parent, boolean dyed) {
+    private void walk(Group node, @Nullable PlayerLimb inherited, Matrix4d parent, boolean dyed) {
+        var name = Objects.requireNonNullElse(node.properties().name(), "").toLowerCase(Locale.ROOT);
+        var tokens = name.split("_");
+        PlayerLimb tagged = null;
+        // BetterModel consumes a prefix and reserves the last token for the bone name.
+        for (int i = 0; i < tokens.length - 1; i++) {
+            if (tokens[i].equals("dyed")) {
+                dyed = true;
+                continue;
+            }
+            var target = TAGS.get(tokens[i]);
+            if (target == null) break;
+            if (tagged != null && tagged != target) {
+                throw new IllegalArgumentException("Conflicting limb tags in " + node.properties().name());
+            }
+            tagged = target;
+        }
+        var limb = tagged == null ? inherited : tagged;
+        if (limb == null) {
+            for (var legacy : PlayerLimb.values()) {
+                if (legacy.name().equalsIgnoreCase(name)) limb = legacy;
+            }
+        }
+        dyed |= name.equals("dyed");
+        var transform = rotate(parent, node.properties());
         for (var child : node.children()) {
             var properties = child.properties();
             if (child instanceof Group nested) {
-                walk(nested, limb, rotate(parent, properties), dyed || "dyed".equals(properties.name()));
+                walk(nested, limb, transform, dyed);
             } else if (child instanceof BlockbenchData.Cube cube) {
+                if (limb == null) {
+                    throw new IllegalArgumentException("Unbound cube " + properties.uuid() + " in " + name + " requires a limb tag");
+                }
                 try {
-                    var element = element(cube.geometry(), limb, rotate(parent, properties), dyed);
-                    parts.computeIfAbsent(limb, ignored -> new LinkedHashMap<>())
-                        .computeIfAbsent(element.fixed, ignored -> new JsonArray()).add(element.element);
+                    parts.computeIfAbsent(limb, ignored -> new ArrayList<>())
+                        .add(cube(cube, limb, rotate(transform, properties), dyed));
                 } catch (RuntimeException e) {
                     throw new IllegalArgumentException(limb + " cube " + properties.uuid() + ": " + e.getMessage(), e);
                 }
@@ -201,15 +253,22 @@ public final class Blockbench {
             .translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
-    private Cube element(BlockbenchData.Geometry cube, PlayerLimb limb, Matrix4d transform, boolean dyed) {
+    private static Cube cube(BlockbenchData.Cube source, PlayerLimb limb, Matrix4d transform, boolean dyed) {
+        var cube = source.geometry();
         var from = vector(cube.from(), "from");
         var to = vector(cube.to(), "to");
         double inflate = cube.inflate() != null ? cube.inflate() : 0;
         var half = new Vector3d(to).sub(from).mul(0.5).add(inflate, inflate, inflate);
         if (half.x < 0 || half.y < 0 || half.z < 0) throw new IllegalArgumentException("Inverted cube");
         var center = transform.transformPosition(from.lerp(to, 0.5)).add(8 - limb.x(), 8 - limb.y(), 8);
+        return new Cube(source, center, half, transform, dyed);
+    }
+
+    private JsonObject element(Cube cube, @Nullable CubeRotationGroups.Placement placement) {
+        var center = placement == null ? cube.center : cube.local(placement.fixed());
+        if (!cube.fits(center)) throw new IllegalArgumentException("Cube outside item bounds");
         var faces = new JsonObject();
-        for (var entry : cube.faces().entrySet()) {
+        for (var entry : cube.source.geometry().faces().entrySet()) {
             var face = entry.getValue();
             if (!FACES.contains(entry.getKey())) throw new IllegalArgumentException("Invalid face " + entry.getKey());
             if (face.texture() == null) continue;
@@ -221,62 +280,48 @@ public final class Blockbench {
             var uv = new JsonArray();
             for (int i = 0; i < 4; i++) uv.add(input.get(i) * 16 / (i % 2 == 0 ? texture.width : texture.height));
             var result = object("uv", uv, "texture", "#" + (int) index);
-            if (dyed) result.addProperty("tintindex", 0);
+            if (cube.dyed) result.addProperty("tintindex", 0);
             double rotation = face.rotation() != null ? face.rotation() : 0;
             if (rotation % 90 != 0 || rotation < 0 || rotation >= 360) throw new IllegalArgumentException("Invalid UV rotation");
             if (rotation != 0) result.addProperty("rotation", (int) rotation);
             faces.add(entry.getKey(), result);
         }
         if (faces.isEmpty()) throw new IllegalArgumentException("Cube has no textured faces");
+        var result = object(
+            "from",
+            coordinates(new Vector3d(center).sub(cube.half)),
+            "to",
+            coordinates(new Vector3d(center).add(cube.half)),
+            "faces",
+            faces
+        );
+        if (placement != null) {
+            var element = placement.element();
+            if (element.angle() != 0) {
+                result.add("rotation", object("origin", coordinates(center), "axis", element.axis(), "angle", element.angle()));
+            }
+            return result;
+        }
+        var transform = cube.transform;
         var angles = transform.getEulerAnglesZYX(new Vector3d());
         if (Math.abs(Math.cos(angles.y)) < 1e-8) {
             angles.set(0, Math.copySign(Math.PI / 2, angles.y), Math.atan2(-transform.m10(), transform.m11()));
         }
         angles.mul(180 / Math.PI);
-        int axis = -1;
-        for (int i = 0; i < 3; i++) {
-            if (Math.abs(angles.get(i)) < 1e-9) continue;
-            if (axis >= 0) {
-                axis = 3;
-                break;
-            }
-            axis = i;
+        if (Math.max(Math.abs(angles.x), Math.max(Math.abs(angles.y), Math.abs(angles.z))) >= 1e-9) {
+            result.add("rotation", object("origin", coordinates(center), "x", angles.x, "y", angles.y, "z", angles.z));
         }
-        if (axis < 0) return new Cube(box(center, half, faces), List.of());
-        var rotation = object("origin", coordinates(center));
-        if (pack.baseline) {
-            double angle = axis == 3 ? 180 : angles.get(axis);
-            double allowed = Math.rint(angle / 22.5) * 22.5;
-            if (Math.abs(angle - allowed) > 1e-8 || Math.abs(allowed) > 45) {
-                // Factor the full rotation into display.fixed, which rotates about the item center.
-                var local = center.sub(8, 8, 8);
-                new Matrix4d(transform).invert().transformDirection(local).add(8, 8, 8);
-                var fixed = transform.getEulerAnglesXYZ(new Vector3d());
-                if (Math.abs(Math.cos(fixed.y)) < 1e-8) {
-                    fixed.set(Math.atan2(transform.m12(), transform.m11()), Math.copySign(Math.PI / 2, fixed.y), 0);
-                }
-                return new Cube(box(local, half, faces), coordinates(fixed.mul(180 / Math.PI)));
-            }
-            rotation.addProperty("axis", "xyz".substring(axis, axis + 1));
-            rotation.addProperty("angle", allowed);
-        } else {
-            rotation.addProperty("x", angles.x);
-            rotation.addProperty("y", angles.y);
-            rotation.addProperty("z", angles.z);
-        }
-        var result = box(center, half, faces);
-        result.add("rotation", rotation);
-        return new Cube(result, List.of());
+        return result;
     }
 
-    private static JsonObject box(Vector3d center, Vector3d half, JsonObject faces) {
-        var min = new Vector3d(center).sub(half);
-        var max = new Vector3d(center).add(half);
-        if (!center.isFinite() || Math.min(min.x, Math.min(min.y, min.z)) < -16
-            || Math.max(max.x, Math.max(max.y, max.z)) > 32) {
-            throw new IllegalArgumentException("Cube outside item bounds");
+    private static List<Double> display(Quaterniond fixed) {
+        if (fixed.x == 0 && fixed.y == 0 && fixed.z == 0) return List.of();
+        var matrix = new Matrix4d().rotation(fixed);
+        var angles = matrix.getEulerAnglesXYZ(new Vector3d());
+        if (Math.hypot(matrix.m00(), matrix.m10()) < 1e-10) {
+            angles.set(Math.atan2(matrix.m12(), matrix.m11()), Math.copySign(Math.PI / 2, matrix.m20()), 0);
         }
-        return object("from", coordinates(min), "to", coordinates(max), "faces", faces);
+        return coordinates(angles.mul(180 / Math.PI));
     }
 
     private static List<Double> coordinates(Vector3d point) {

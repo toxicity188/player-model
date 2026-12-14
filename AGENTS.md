@@ -86,29 +86,33 @@ Authoring convention (new format, not a claim of ModelEngine import compatibilit
 ```text
 knight.bbmodel
   helmet
-    head
+    ph_head
+    ph_dyed_jewel
+      gem
   chestplate
-    chest
-      metal
-      dyed
-        cloth
-    waist
-    left_arm
-    left_forearm
-    right_arm
-    right_forearm
+    pc_chest
+    dyed_pc_cloth
+    pw_waist
+    pla_left_arm
+      plfa_left_forearm
+        dyed_cuff
+    pra_right_arm
+      prfa_right_forearm
+        dyed_cuff
   leggings
-    hip
-    left_leg
-    right_leg
+    phip_hip
+    pll_left_leg
+    prl_right_leg
   boots
-    left_foreleg
-    right_foreleg
+    plfl_left_foreleg
+    prfl_right_foreleg
 ```
 
-Root slot groups are `helmet`, `chestplate`, `leggings`, `boots`; document canonical aliases only if needed. Limb names use lowercase enum names. A model may define only one slot or a subset of limbs. The example is not a mandatory vanilla slot assignment: author-defined slot groups may target any valid limb; preserve multiple slot contributions to the same limb independently. Within a limb group, `dyed` recursively marks tintable geometry, other cubes use their original textures. Unspecified dye defaults to documented white or the declared preset default. Custom trim support: explicitly authored trim-compatible layers/UV masks may reuse palette strategy; arbitrary 3D geometry has no inferred vanilla trim UV. Document custom trim authoring if implemented; reject or report unsupported trim requests rather than silently claiming support.
+Keep the exact slot roots `helmet`, `chestplate`, `leggings` and `boots`. A model may define any subset of slots and limbs. Store the twelve BetterModel bone tags alongside the standard pivots in `PlayerLimb`. Use no BetterModel dependency or dynamic tag registry. Read case-insensitive leading underscore-separated tags up to the first ordinary word, reserving the last word for the name. Keep exact legacy limb names for unbound groups.
 
-Support static cube geometry, Blockbench 4.x and 5.x outliner/group encodings, UUID references, nested groups, origin, rotation, inflate, per-face UV and UV rotation, embedded PNG and source-relative textures, multiple textures, texture resolution, visibility/export semantics (verify upstream). Normalize parent transforms into limb-local coordinates with correct handedness, pivot, scale and rotation order; do not reset group rotation or lose faces. Ensure all referenced UUIDs/textures resolve. Explicit limb groups are authoritative. For v1, automatic joint splitting of arbitrary rotated cubes spanning joints is not required; authors split into groups using supplied template. If adding simple axis-aligned cutting, preserve face UV interpolation and document supported cases; do not claim general ModelEngine cutting parity.
+Walk groups recursively. Inherit the parent's limb until another tag changes it for that subtree. Preserve all parent transforms before subtracting the selected pivot. Merge geometry by slot and limb, keeping different slots independent. Reject conflicting limb tags in one prefix and visible exported cubes without a limb. The standalone group or prefix `dyed` tints its subtree in either tag order, including nested limb changes. The default dye is white. Other cubes retain their textures. Reject unsupported trim requests. Arbitrary geometry has no inferred vanilla trim UVs.
+
+Support static cube geometry, Blockbench 4.x and 5.x outliner/group encodings, UUID references, nested groups, origin, rotation, inflate, per-face UV and UV rotation, embedded PNG and source-relative textures, multiple textures, texture resolution, visibility/export semantics (verify upstream). Normalize parent transforms into limb-local coordinates with correct handedness, pivot, scale and rotation order. Do not reset group rotation or lose faces. Ensure all referenced UUIDs/textures resolve. Authors split cubes at joints using the template. Do not cut cubes automatically.
 
 Minecraft item model element rotation limits differ by target format. Reuse proven BetterModel decomposition/emission where representable; reject unsupported geometry with meaningful diagnostics, never silently snap/flatten rotations. No mesh, animation, IK, Molang, arbitrary shaders or arbitrary texture URLs. Static geometry may ignore animation tracks only with documented semantics; unsupported geometry is an error. Bound JSON/image/archive input size, nesting and decoded image dimensions; reject cycles, duplicate UUIDs, traversal, symlink escapes and invalid numeric data. Resolve external textures within explicitly authorized source roots only. No arbitrary network fetch from bbmodel.
 

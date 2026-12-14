@@ -28,7 +28,9 @@ dependencies {
 }
 ```
 
-Runtime dependencies are Gson 2.15.0 and JOML 1.10.9. The [consumer fixture](verification/consumer/Consumer.java) compiles and runs on Java 21. Add `--download` to its verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
+Runtime dependencies are Gson 2.15.0 and JOML 1.10.9. The [consumer fixture](verification/consumer/Consumer.java) runs on Java 21 both from the regular classpath and from a Shadow JAR with PlayerModel and Gson relocated. The built-in [skin](library/src/main/java/io/github/toxicity188/playermodel/skin/SkinPreset.java) and [armor](library/src/main/java/io/github/toxicity188/playermodel/vanilla/ArmorPreset.java) presets are Java code. Relocation needs no preset resource rules. Vanilla equipment definitions and textures still come from `VanillaAssets`.
+
+Add `--download` to the verification command to exercise actual Mojang acquisition. CI runs without game assets. For optional client tests, put official jars named `1.21.4.jar`, `26.3.jar` and `26.4.jar` in one directory and run `./gradlew :library:test -PclientDir=/path/to/clients`.
 
 ## Package migration
 
@@ -44,7 +46,7 @@ The following packages are relative to `io.github.toxicity188.playermodel`.
 | pack | PackResource, ResourceKey |
 | vanilla | VanillaAssets |
 
-Compiler classes, Blockbench records and input readers marked `@ApiStatus.Internal` are implementation details. Pack paths, resource bytes, limb order and custom model data indices retain their previous layout. Unchanged inputs need no pack migration.
+Compiler classes, Blockbench records and input readers marked `@ApiStatus.Internal` are implementation details. The package migration preserves limb order and custom model data indices. Rebuild packs that use [free cube rotations](#free-cube-rotations) on 1.21.4.
 
 ## Quick start
 
@@ -99,7 +101,7 @@ Build off the tick thread. Builders are mutable. Each build snapshots its inputs
 
 | Target client | Resource format | Rotation |
 | --- | --- | --- |
-| 1.21.4 | 46 | Single axis 0, ±22.5, ±45. Other rotations use separate FIXED model groups. |
+| 1.21.4 | 46 | Single axis 0, ±22.5, ±45. Cubes can share a FIXED rotation and use different legal element angles. |
 | 26.3 | 97.1 | XYZ cuboid fields, applied X then Y then Z |
 | 26.4 (default) | 104.0 | Same cuboid representation as 26.3 |
 
@@ -115,7 +117,7 @@ Use a separate FIXED item display for each occupied skin or equipment part. Bind
 
 ### Migration from ArmorModel
 
-* Replace resource enum lookup with an asset and slot. The ten templates are retained verbatim as geometry inputs. The helmet maps to HEAD. Chest uses chest, waist and upper arms. Leggings use hip, upper legs and the #1 sections of both forelegs. Feet use the #0 sections of both forelegs. BetterModel previously selected the entire mixed foreleg template from boots. Splitting the two materials allows independent leggings and boots. No separate vanilla forearm is generated.
+* Replace resource enum lookup with an asset and slot. The Java presets preserve the geometry and UVs of the ten ArmorModel templates. The helmet maps to HEAD. Chest uses chest, waist and upper arms. Leggings use hip, upper legs and the #1 sections of both forelegs. Feet use the #0 sections of both forelegs. BetterModel previously selected the entire mixed foreleg template from boots. Splitting the two materials allows independent leggings and boots. No separate vanilla forearm is generated.
 * Equipment strings contain the full asset key and optional pattern key. Colors hold dye at 0 and the eight palette entries at 1–8 in source order. Unused entries default to white. Extra independent layer defaults start at 9. A selected dye replaces all dyeable layers. Non-dyeable overlays ignore the color. Same-material trims use the darker palette if available. Unsupported custom trims throw.
 * Supply existing texture pairs with `VanillaAssets.of(version, files)` using a map of relative paths to byte arrays. For an old `knight` pair use `assets/example/equipment/knight.json` with the definition below, and put PNGs at `assets/example/textures/entity/equipment/{humanoid,humanoid_leggings}/knight.png`. Then select `example:knight`. Use `textures/trims/entity/{humanoid,humanoid_leggings}/<pattern>.png` and `textures/palettes/trim/<material>.png` for masks and 8×1 palettes. For 1.21.4 use `textures/trims/color_palettes`. With no base palette, the legacy eight grayscale bands are used. All paths include the relevant `assets/<namespace>/` prefix.
 
@@ -126,29 +128,43 @@ Use a separate FIXED item display for each occupied skin or equipment part. Bind
 }}
 ```
 
+### Free cube rotations
+
+On 1.21.4 the compiler factors each cube's accumulated orientation into a shared `display.fixed` rotation and a legal element rotation. It tests the inverse-transformed center and inflated dimensions against item bounds before grouping. It searches each slot and limb independently. Ties favor identity and existing orientations. The compiler preserves outliner order within a group and emits groups in order of first use.
+
+The compiler starts with a greedy cover and searches for a smaller cover by connected component. It limits exact search to components with at most 256 distinct sets of feasible placements and 50,000 visited states per limb per slot. Larger inputs retain a valid cover without a minimum-size guarantee. Changing groups can change generated model hashes and directional shading. Rebuild the matching pack. Item keys, CMD indices and the native XYZ path on 26.3 and 26.4 are unchanged.
+
 ### Authoring and coordinates
 
 Open [template.bbmodel](examples/template.bbmodel) or the [knight example](examples/assets/example/equipment/knight.bbmodel). Rebuild both with Node 24 using `node verification/template.mjs`. Keep the reference group excluded from export. Save authored files below `assets/<namespace>/equipment/<path>.bbmodel`. The filename path defines the logical asset, including nested directories. Duplicate asset and slot pairs fail. Slots may target any limb, and one limb can receive multiple slots.
 
 ```text
-helmet / head / dyed / gem
-chestplate / chest / dyed
-chestplate / left_arm
-leggings / hip
-boots / left_foreleg
+helmet / ph_head
+helmet / ph_dyed_jewel / gem
+chestplate / pc_chest
+chestplate / dyed_pc_cloth
+chestplate / pla_left_arm / plfa_left_forearm / dyed_cuff
+leggings / phip_hip
+boots / plfl_left_foreleg
 ```
 
-Root names are exactly helmet, chestplate, leggings and boots. Use lowercase limb enum names. A nested `dyed` group marks its whole subtree, defaulting to white. Use static Blockbench 4.x inline groups or 5.x UUID groups. Set explicit face UVs and texture indices. Use embedded PNGs or relative PNGs next to or below the model file. Rotations use degrees, face rotations use quarter turns. Visibility and export default to true. Animations are ignored. Meshes, IK elements, procedural geometry, texture URLs, parent paths, link escapes and unsupported elements are rejected. Authors split joint-spanning cubes. JSON and individual images are limited to 8 MiB, nesting to 128, images to 2048×2048, masks to 512×512 and textures to 128 per file. Keep local item bounds inside [-16,32]. Explicit inputs should come from trusted pack authors.
+Keep the root names exactly `helmet`, `chestplate`, `leggings` and `boots`. Below a slot, name groups with BetterModel bone tags followed by an underscore and a descriptive name. The compiler reads leading tags case-insensitively, stops at the first ordinary word and reserves the last word as the name. For example, `pc_plate_ph` binds to the chest. The table below lists the values of `PlayerLimb.tag()`.
+
+* An untagged group inherits its parent's limb. A nested limb tag switches only that subtree. Folders above the first tag are allowed. Exact legacy names such as `head` or `left_arm` still bind an unassigned group.
+* Groups targeting the same limb in a slot share one part. In the example, the chest rim keeps its original texture and the cloth takes the dye. Both `dyed_pc_cloth` and `pc_dyed_cloth` work. The `dyed` prefix or a standalone `dyed` group tints all descendants, even across limb changes. The default dye is white.
+* Two different limb tags in one prefix (`ph_pc_mask`) or an exported cube without a limb fail compilation. Split geometry at joints by hand. Tags apply to groups only.
+
+Use static Blockbench 4.x inline groups or 5.x UUID groups. Set explicit face UVs and texture indices. Use embedded PNGs or relative PNGs next to or below the model file. Rotations use degrees, face rotations use quarter turns. Visibility and export default to true. Animations are ignored. Meshes, IK elements, procedural geometry, texture URLs, parent paths, link escapes and unsupported elements are rejected. JSON and individual images are limited to 8 MiB, nesting to 128, images to 2048×2048, masks to 512×512 and textures to 128 per file. Keep local item bounds inside [-16,32]. Explicit inputs should come from trusted pack authors.
 
 Use the supplied Blockbench world coordinates, with feet at y=0. Group origins control rotation, and the canonical limb pivot is subtracted after parent transforms. FIXED at yaw 0 faces world +Z. In world blocks use (-x,y,-z)/16, unit scale and no extra rotation. Positions are taken from the pinned BetterModel steve fixture. Use the same pivots for slim and classic.
 
-| Joint | Blockbench X | Y | Z |
-| --- | --- | --- | --- |
-| Head, chest, waist, hip | 0 | 22.5, 18.75, 15, 11.25 | 0 |
-| Left, right arm | -5, 5 | 22 | 0 |
-| Left, right forearm | -5, 5 | 16.5 | 0 |
-| Left, right leg | -1.875, 1.875 | 11.25 | 0 |
-| Left, right foreleg | -1.875, 1.875 | 5.625 | 0 |
+| Joint | Bone tags in joint order | Blockbench X | Y | Z |
+| --- | --- | --- | --- | --- |
+| Head, chest, waist, hip | `ph`, `pc`, `pw`, `phip` | 0 | 22.5, 18.75, 15, 11.25 | 0 |
+| Left, right arm | `pla`, `pra` | -5, 5 | 22 | 0 |
+| Left, right forearm | `plfa`, `prfa` | -5, 5 | 16.5 | 0 |
+| Left, right leg | `pll`, `prl` | -1.875, 1.875 | 11.25 | 0 |
+| Left, right foreleg | `plfl`, `prfl` | -1.875, 1.875 | 5.625 | 0 |
 
 Select `minecraft:elytra` in CHEST. Read `wings()` separately. In display space use (±4.6875,22.5,-1.875)/16 for left (+) and right (-), uniform scale 0.9375 and rotation Rz(±15°) Rx(15°). Use ±65° roll for the spread demonstration. Apply parent transforms in the consumer. Native head and skull transforms are demonstrated in the plugin.
 

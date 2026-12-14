@@ -6,27 +6,33 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0019 Bundled skin.json and ten armor presets need classpath lookups after relocation. Replace with typed Java presets and verify identical compiled pack, CMD and shaded runtime. (fixed)
+- [DONE] #0018 MCTest 26.4 renders the same XYZ and FIXED crest with different RGB samples in the head region. Check silhouette and per-face lighting against client conventions. (fixed)
+- [DONE] #0017 Baseline 1.21.4 Blockbench free rotations only share identical fixed angles. Optimize per-limb display groups using BetterModel quaternion covers and verify final geometry. (fixed)
+- [DONE] #0016 Blockbench slot traversal requires direct enum-named limbs and cannot bind nested BetterModel tags, combine dyed prefixes or merge repeated limb groups. (fixed)
 - [DONE] #0015 Formatting verification/template.mjs added a space to the PNG data URL prefix. Regenerated template differs from stored fixture. (fixed)
 - [DONE] #0014 Resolver eagerly binds geometry of excluded Blockbench cubes. Historical skip traversed references without requiring face data. (fixed)
 - [DONE] #0013 Javadoc PlayerLimb link failed after import cleanup and internal Blockbench records lack component descriptions. (fixed)
 - [DONE] #0012 Gson record binding accepts explicit null as an absent vanilla layer, dyeable or color field. malformedLayersRetainSourceContext fails. (fixed)
 - [DONE] #0011 IDEA baseline flags nullable equipment and test lookups, duplicate template path, skin condition and tracker lifecycle. (fixed)
 - [DONE] #0010 IDEA reports Java files outside content roots during baseline inspection. Verify linked Gradle modules and inspection project path. (fixed)
-- [DONE] #0009 PowerShell splits -PclientDir=.gradle/research at the dot. Gradle received empty clientDir. Quote property as a single argument. (fixed)
-- [DONE] #0008 Blockbench register accepted malformed UUIDs, and extreme UV resolution values could escape as infinite scaled UVs. Enforce canonical UUIDs and bounded finite UV output. (fixed)
-- [DONE] #0007 MCTest captured fading loading overlay after successful pack load in gallery-front. Wait for overlay dismissal before first capture. (fixed)
-- [DONE] #0006 26.4 elytra.png has fully transparent north UV rectangle and a partial south silhouette. Single-sided item faces make spread wings vanish from the front. Native skull faces backwards in HEAD transform. (fixed)
-- ...and 5 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 9 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
 - Reuse BetterModel fixed display rotation factorization on baseline 1.21.4 for non-element angles. Keep native ZYX cuboid rotations on 26.3 and 26.4. Do not silently snap or drop arbitrary rotations.
 - Keep PlayerModel at the root. Move public values into model, pack, equipment, skin and vanilla. Mark cross-package compiler types internal and hide them from Javadoc. Bind inputs only and retain pack emission.
+- Use the 12 BetterModel v3 BoneTags and case-insensitive leading underscore tokens in Blockbench. Keep exact legacy limb names and standalone dyed. A distinct limb in the same prefix fails, a nested tag switches attachment without resetting transforms. Combine by slot and limb.
+- Port BetterModel v3 97db4856 CubeRotationGroups for 1.21.4 only. Use double JOML quaternions, filter by inverse-transformed bounds per cube, keep author order for emission, and bound branch-and-bound work for large connected components. Compare legacy and native geometry in one 26.4 MCTest pack.
+- Replace built-in preset lookups with package-private Java skin UV layouts and armor geometry. Keep DynamicUV face order, ArmorModel inner/outer order, asymmetric pivots and UVs, and original integer versus decimal JSON numbers. Build fresh output per compilation.
 
 ## Notes
 - gotcha: 26.4 trim masks are grayscale. ImageIO getRGB changes raw 192 to 225. Match raw grayscale samples to trim_base.png, not converted brightness, to preserve all eight shades.
 - Final local verification: clean build with three client jars passed 9 tests. Java 21 standalone consumer and 26.4 download succeeded. MCTest 26.4 on Paper 26.3-277 via ViaVersion 5.13.0 ran 19 scenes, one pack load and 33 PNGs. See verification/REPORT.md.
 - Package refactor verified with 11 tests, 4 baseline pack hashes, clean Javadoc, standalone consumer download, IDEA 30 to 10 external warnings, and MCTest 19 scenes with SHA-1 bf5850bd662b3f6b13c65c02fbf22484ed3f5b93. See verification/REPORT.md.
+- BetterModel v3 bone tag verification: 14 tests passed with all three client jars. Java 21 consumer counted 1,608 resources. MCTest 26.4 captured 21 scenes and 39 images on a single pack load (faaebdff947adafa4920a342495da02ad6cf92e1). Both knight poses had 12 skin and 12 armor displays. See...
+- Free rotation final checks: 19 tests with client jars, Java 21 consumer and Javadoc passed. MCTest 26.4 rendered both 1.21.4 FIXED and 26.4 XYZ twice, 23 scenes, 43 PNGs, SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9. Head coverage identical, face shading differs. See verification/REPORT.md.
+- Java presets verified: 20 tests, Javadoc, regular and relocated consumers. All three official pack hashes preserved even with only consumer-all.jar on Java 21. No embedded preset JSON. MCTest 26.4 had identical SHA-1 229fa80a5c1b076e15585652853f2750e10e58e9 across 23 scenes. See...
 
 ## Key files
 - `1.21.4`

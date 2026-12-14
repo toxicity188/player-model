@@ -17,10 +17,10 @@ const pivots = {
 };
 
 const slots = {
-    helmet: ["head"],
-    chestplate: ["chest", "waist", "left_arm", "left_forearm", "right_arm", "right_forearm"],
-    leggings: ["hip", "left_leg", "right_leg"],
-    boots: ["left_foreleg", "right_foreleg"]
+    helmet: ["ph_head"],
+    chestplate: ["pc_chest", "pw_waist", "pla_left_arm", "plfa_left_forearm", "pra_right_arm", "prfa_right_forearm"],
+    leggings: ["phip_hip", "pll_left_leg", "prl_right_leg"],
+    boots: ["plfl_left_foreleg", "prfl_right_foreleg"]
 };
 
 function png(rgb) {
@@ -73,29 +73,42 @@ function build(example) {
     }
     for (const [name, limbs] of Object.entries(slots)) {
         const slot = group(name);
-        for (const limb of limbs) {
-            const part = group(limb, pivots[limb]);
+        const parts = new Map();
+        for (const bone of limbs) {
+            const limb = bone.slice(bone.indexOf("_") + 1);
+            const part = group(bone, pivots[limb]);
+            parts.set(limb, part);
+            const parent = limb.endsWith("_forearm") ? parts.get(limb.replace("_forearm", "_arm")) : slot;
+            parent.children.push(part);
             const [x, y] = part.origin;
             if (limb === "head") {
                 add(part, "circlet", [-4.6, 28, -4.6], [4.6, 29.6, 4.6]);
-                const dyed = group("dyed", [0, 29, -4.8]);
+                const dyed = group("ph_dyed_jewel", [0, 29, -4.8]);
                 const gem = group("gem", dyed.origin);
                 gem.rotation = [0, 0, 22.5];
-                part.children.push(dyed);
+                slot.children.push(dyed);
                 dyed.children.push(gem);
                 add(gem, "crystal", [-1, 28, -5.2], [1, 30, -4.5], 1).rotation = [0, 0, 22.5];
             } else if (limb === "chest") {
-                const dyed = group("dyed", part.origin);
-                part.children.push(dyed);
+                const dyed = group("dyed_pc_cloth", part.origin);
+                slot.children.push(dyed);
+                add(part, "rim", [-4.4, 21.9, -2.6], [4.4, 22.8, 2.6]);
                 add(dyed, "plate", [-4.2, 18.5, -2.4], [4.2, 22.8, 2.4], 1).inflate = 0.1;
-            } else if (limb === "left_arm") {
+            } else if (limb === "waist") {
+                add(part, "sash", [-4.2, 15.4, -2.4], [4.2, 16.9, 2.4]);
+            } else if (limb.endsWith("_arm")) {
                 add(part, "pauldron", [x - 2.8, y - 2.5, -2.7], [x + 2.8, y + 1, 2.7]);
+            } else if (limb.endsWith("_forearm")) {
+                const cuff = group("dyed_cuff", part.origin);
+                part.children.push(cuff);
+                add(cuff, "bracer", [x - 2.35, y - 4.9, -2.35], [x + 2.35, y - 2.5, 2.35], 1);
             } else if (limb === "hip") {
                 add(part, "belt", [-4.25, 12, -2.5], [4.25, 13.5, 2.5]);
+            } else if (limb.endsWith("_leg")) {
+                add(part, "guard", [x - 1.86, y - 3, -2.45], [x + 1.86, y - 1.4, 2.45]);
             } else if (limb.endsWith("foreleg")) {
                 add(part, "boot", [x - 2.1, 0, -2.4], [x + 2.1, 3, 2.4]);
             }
-            if (!example || part.children.length) slot.children.push(part);
         }
         outliner.push(slot);
     }

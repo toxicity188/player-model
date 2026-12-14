@@ -1,5 +1,6 @@
 package io.github.toxicity188.playermodel;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
@@ -16,6 +17,7 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import static io.github.toxicity188.playermodel.pack.Pack.object;
 import static java.util.Objects.requireNonNull;
@@ -50,12 +52,28 @@ class BlockbenchTest {
             assertArrayEquals(file.bytes(), second.resources().get(i).bytes());
         }
         PlayerModelTest.closed(model);
-        assertEquals("8f7bd3b8de4c29f2fd7f0ff79c768a3602affb9e21dc580fe14355a9f06c443d", PlayerModelTest.fingerprint(model));
+        assertEquals("248be23fa8c11fdae20939a2dd8ca8169f64f15993c3f5dc4618366061149fbd", PlayerModelTest.fingerprint(model));
         var chest = EquipmentData.builder().slot(EquipmentSlot.CHEST).asset(ID);
         var parts = model.equipment(chest.build());
         assertSame(parts, model.equipment(chest.build()));
-        assertNotNull(parts.part(PlayerLimb.LEFT_ARM));
-        assertNull(parts.part(PlayerLimb.RIGHT_ARM));
+        assertEquals(Set.of(
+            PlayerLimb.CHEST,
+            PlayerLimb.WAIST,
+            PlayerLimb.LEFT_ARM,
+            PlayerLimb.RIGHT_ARM,
+            PlayerLimb.LEFT_FOREARM,
+            PlayerLimb.RIGHT_FOREARM
+        ), parts.parts().keySet());
+        var knight = EquipmentData.builder().asset(ID);
+        assertEquals(Set.of(PlayerLimb.HEAD), model.equipment(knight.slot(EquipmentSlot.HEAD).build()).parts().keySet());
+        assertEquals(
+            Set.of(PlayerLimb.HIP, PlayerLimb.LEFT_LEG, PlayerLimb.RIGHT_LEG),
+            model.equipment(knight.slot(EquipmentSlot.LEGS).build()).parts().keySet()
+        );
+        assertEquals(
+            Set.of(PlayerLimb.LEFT_FORELEG, PlayerLimb.RIGHT_FORELEG),
+            model.equipment(knight.slot(EquipmentSlot.FEET).build()).parts().keySet()
+        );
         assertEquals(List.of("example:knight"), requireNonNull(parts.part(PlayerLimb.CHEST)).strings());
         assertEquals(List.of("second:knight"), requireNonNull(model.equipment(chest.asset(template).build()).part(PlayerLimb.CHEST)).strings());
         assertThrows(IllegalArgumentException.class, () -> model.equipment(chest.trim(ID, ID).build()));
@@ -124,6 +142,85 @@ class BlockbenchTest {
         Files.writeString(file, json.toString());
         var error = assertThrows(IllegalArgumentException.class, builder::build);
         assertTrue(error.getMessage().contains("Missing or repeated cube " + CUBE));
+    }
+
+    @Test
+    void legacyAndTaggedGroupsProduceIdenticalResources(@TempDir Path root) throws IOException, NoSuchAlgorithmException {
+        var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
+        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        var file = folder.resolve("knight.bbmodel");
+        var json = model("a.png");
+        var parent = json.getAsJsonArray("groups").get(1).getAsJsonObject();
+        var child = json.getAsJsonArray("groups").get(2).getAsJsonObject();
+        var builder = PlayerModel.builder().equipmentDirectory(root);
+        Files.writeString(file, json.toString());
+        var legacy = PlayerModelTest.fingerprint(builder.build());
+        for (var name : List.of("dyed", "dyed_pc_plate")) {
+            parent.addProperty("name", name);
+            child.addProperty("name", "ph_gem");
+            Files.writeString(file, json.toString());
+            assertEquals(legacy, PlayerModelTest.fingerprint(builder.build()));
+        }
+    }
+
+    @Test
+    void nestedTagsKeepTransformsAndMergeSiblings(@TempDir Path root) throws IOException {
+        var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
+        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        var json = model("a.png");
+        var groups = json.getAsJsonArray("groups");
+        var parent = groups.get(1).getAsJsonObject();
+        parent.addProperty("name", "PC_plate");
+        var nested = groups.get(2).getAsJsonObject();
+        parent.add("origin", nested.remove("origin"));
+        parent.add("rotation", nested.remove("rotation"));
+        nested.addProperty("name", "dyed_ph_gem");
+        var elements = json.getAsJsonArray("elements");
+        var slot = json.getAsJsonArray("outliner").get(0).getAsJsonObject();
+        var branch = slot.getAsJsonArray("children").get(0).getAsJsonObject();
+        for (int i = 0; i < 2; i++) {
+            var cube = elements.get(0).deepCopy().getAsJsonObject();
+            var id = "33333333-0000-4000-8000-00000000001" + i;
+            var group = "33333333-0000-4000-8000-00000000002" + i;
+            cube.addProperty("uuid", id);
+            elements.add(cube);
+            groups.add(object("uuid", group, "name", i == 0 ? "metal_ph_detail" : "pc_dyed_cloth"));
+            branch.getAsJsonArray("children").add(object("uuid", group, "children", List.of(id)));
+        }
+        Files.writeString(folder.resolve("knight.bbmodel"), json.toString());
+        var snapshot = PlayerModel.builder().equipmentDirectory(root).build();
+        var parts = snapshot.equipment(EquipmentData.builder().slot(EquipmentSlot.HEAD).asset(ID).build());
+        assertEquals(Set.of(PlayerLimb.HEAD, PlayerLimb.CHEST), parts.parts().keySet());
+        var models = snapshot.resources().stream().filter(file -> file.path().contains("/models/"))
+            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements"))
+            .filter(array -> array.get(0).getAsJsonObject().has("rotation")).toList();
+        assertEquals(List.of(1, 2), models.stream().map(JsonArray::size).sorted().toList());
+        for (var cubes : models) {
+            var head = cubes.size() == 1;
+            for (int i = 0; i < cubes.size(); i++) {
+                var cube = cubes.get(i).getAsJsonObject();
+                var rotation = cube.getAsJsonObject("rotation");
+                assertEquals(90, rotation.get("z").getAsDouble(), 1e-7);
+                assertEquals(head ? 9.5 : 13.25, rotation.getAsJsonArray("origin").get(1).getAsDouble(), 1e-7);
+                var face = cube.getAsJsonObject("faces").getAsJsonObject("north");
+                assertEquals(head || i == 1, face.has("tintindex"));
+                assertEquals(6, face.getAsJsonArray("uv").get(3).getAsDouble());
+            }
+        }
+    }
+
+    @Test
+    void conflictingAndUnboundTagsFail(@TempDir Path root) throws IOException {
+        var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
+        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        var json = model("a.png");
+        var group = json.getAsJsonArray("groups").get(1).getAsJsonObject();
+        for (var name : List.of("ph_dyed_pc_mask", "px_mask", "cloth_ph_mask")) {
+            group.addProperty("name", name);
+            Files.writeString(folder.resolve("knight.bbmodel"), json.toString());
+            var error = assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().equipmentDirectory(root).build());
+            assertTrue(error.getMessage().contains(name.startsWith("ph_") ? "Conflicting limb tags in " + name : "Unbound cube " + CUBE));
+        }
     }
 
     @Test

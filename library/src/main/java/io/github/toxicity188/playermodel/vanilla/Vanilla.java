@@ -14,10 +14,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -31,7 +29,6 @@ final class Vanilla {
     private final Equipment.Compiler compiler;
     private final Pack pack;
     private final Map<String, byte[]> files;
-    private final Map<PlayerLimb, JsonArray> templates = new EnumMap<>(PlayerLimb.class);
     private final Map<String, Map<ResourceKey, Map<Integer, String>>> masks = new HashMap<>();
     private final Map<String, JsonObject> trimModels = new HashMap<>();
 
@@ -43,11 +40,6 @@ final class Vanilla {
         var base = files.get("assets/minecraft/textures/" + basePath + ".png");
         var shades = base == null ? List.<Integer>of() : palette(Inputs.image(base));
         var palettes = pack.baseline ? "trims/color_palettes/" : "palettes/trim/";
-        for (var limb : PlayerLimb.values()) {
-            if (limb.name().endsWith("FOREARM")) continue;
-            var file = limb == PlayerLimb.HEAD ? "helmet" : limb.name().toLowerCase(Locale.ROOT);
-            templates.put(limb, Inputs.preset("armor/" + file + ".json").getAsJsonArray("elements"));
-        }
         for (var kind : List.of(BODY, LEGS)) masks.put(kind, new TreeMap<>());
         var definitions = new TreeMap<ResourceKey, Layers>();
         files.forEach((path, data) -> {
@@ -201,14 +193,7 @@ final class Vanilla {
         var patterns = masks.get(leggings ? LEGS : BODY);
         var definition = compiler.define(asset, slot, patterns.keySet());
         for (var limb : limbs) {
-            var geometry = new JsonArray();
-            for (var entry : templates.get(limb)) {
-                var element = entry.getAsJsonObject().deepCopy();
-                var faces = element.getAsJsonObject("faces").entrySet();
-                if (!faces.iterator().next().getValue().getAsJsonObject().get("texture").getAsString().equals(leggings ? "#1" : "#0")) continue;
-                for (var face : faces) face.getValue().getAsJsonObject().addProperty("texture", "#0");
-                geometry.add(element);
-            }
+            var geometry = ArmorPreset.geometry(limb, slot);
             var models = new JsonArray();
             for (var layer : layers) {
                 int tint = layer.dye == null ? -1 : definition.dye(layer.dye);

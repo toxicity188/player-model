@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Objects;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
@@ -66,14 +65,6 @@ public final class Inputs {
             if (object.has(name) && object.get(name).isJsonNull()) {
                 throw new IllegalArgumentException("Invalid " + name);
             }
-        }
-    }
-
-    public static JsonObject preset(String path) {
-        try (var input = Objects.requireNonNull(Inputs.class.getResourceAsStream("/io/github/toxicity188/playermodel/" + path), path)) {
-            return json(read(input, LIMIT));
-        } catch (IOException e) {
-            throw new UncheckedIOException(path, e);
         }
     }
 

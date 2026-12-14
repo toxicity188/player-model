@@ -78,6 +78,10 @@ async function gallery() {
         dye: ["front"],
         trim: ["front", "back"],
         custom: ["front", "back", "close"],
+        knight: ["front", "side", "back"],
+        knight_joint: ["front", "side", "back"],
+        rotation_xyz: ["front", "side"],
+        rotation_fixed: ["front", "side"],
         joint: ["front", "side"],
         elytra: ["back"],
         folded: ["back", "side"],
@@ -91,6 +95,9 @@ async function gallery() {
     for (const [scene, views] of Object.entries(shots)) {
         await step(scene);
         if (!(await events()).includes("Gallery scene " + scene + " displays")) throw Error("Missing scene " + scene);
+        if (scene.startsWith("knight") && !(await events()).includes("Gallery scene " + scene + " displays 24")) {
+            throw Error("Expected 12 skin and 12 equipment displays for " + scene);
+        }
         for (const view of views) {
             if (view !== "front") await step("camera " + view);
             await wait(600);
