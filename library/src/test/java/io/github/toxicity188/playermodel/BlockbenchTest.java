@@ -9,7 +9,9 @@ import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.junit.jupiter.api.Test;
@@ -44,12 +46,13 @@ class BlockbenchTest {
         byte[] example = Files.readAllBytes(examples.resolve("assets/example/equipment/knight.bbmodel"));
         var templateFile = examples.resolve("template.bbmodel");
         var template = ResourceKey.parse("second:knight");
-        var builder = PlayerModel.builder().omitMinecraftNamespace(false).equipmentDirectory(examples);
+        var builder = PlayerModel.builder().rotationMode(RotationMode.FREE).omitMinecraftNamespace(false).equipmentDirectory(examples);
         try (var input = Files.newInputStream(templateFile)) {
             builder.equipment(template, input);
         }
         var model = builder.build();
-        var other = PlayerModel.builder().omitMinecraftNamespace(false).equipment(template, Files.readAllBytes(templateFile))
+        var other = PlayerModel.builder().rotationMode(RotationMode.FREE).omitMinecraftNamespace(false)
+            .equipment(template, Files.readAllBytes(templateFile))
             .equipment(ID, example);
         Arrays.fill(example, (byte) 0);
         var second = other.build();
@@ -178,6 +181,7 @@ class BlockbenchTest {
         var colors = new ArrayList<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
         var slot = EquipmentSlot.HEAD;
         var builder = PlayerModel.builder().targetVersion("1.21.4")
+            .displayContexts(DisplayContext.GUI, DisplayContext.FIXED, DisplayContext.GUI)
             .texture(ID, slot, jade, 0, variant)
             .trimPalette(gold, colors)
             .trimPalette(jade, colors)
@@ -229,7 +233,7 @@ class BlockbenchTest {
         assertEquals(fallback.getAsJsonObject("textures").get("1"), replacement.getAsJsonObject("textures").get("1"));
         assertEquals(fallback.get("parent"), replacement.get("parent"));
         var geometry = resourceModel(external, fallback.get("parent").getAsString());
-        assertTrue(geometry.has("display"));
+        assertEquals(Set.of("fixed", "gui"), geometry.getAsJsonObject("display").keySet());
         assertEquals(List.of("north", "south"), List.copyOf(geometry.getAsJsonArray("elements").get(0)
             .getAsJsonObject().getAsJsonObject("faces").keySet()));
         var overlay = models.get(1).getAsJsonObject();
@@ -394,7 +398,7 @@ class BlockbenchTest {
             branch.getAsJsonArray("children").add(object("uuid", group, "children", List.of(id)));
         }
         Files.writeString(folder.resolve("knight.bbmodel"), json.toString());
-        var snapshot = PlayerModel.builder().equipmentDirectory(root).build();
+        var snapshot = PlayerModel.builder().rotationMode(RotationMode.FREE).equipmentDirectory(root).build();
         var parts = snapshot.equipment(EquipmentData.builder().slot(EquipmentSlot.HEAD).asset(ID).build());
         assertEquals(Set.of(PlayerLimb.HEAD, PlayerLimb.CHEST), parts.parts().keySet());
         var models = PlayerModelTest.resolved(snapshot).values().stream()
@@ -436,7 +440,7 @@ class BlockbenchTest {
         var path = folder.resolve("helm.bbmodel");
         var json = model("a.png");
         Files.writeString(path, json.toString());
-        var builder = PlayerModel.builder().equipmentDirectory(root);
+        var builder = PlayerModel.builder().rotationMode(RotationMode.FREE).equipmentDirectory(root);
         var snapshot = builder.build();
         var cube = PlayerModelTest.resolved(snapshot).values().stream()
             .map(model -> model.getAsJsonArray("elements").get(0).getAsJsonObject())
@@ -448,14 +452,14 @@ class BlockbenchTest {
         assertEquals(90, face.get("rotation").getAsInt());
         assertEquals(0, face.get("tintindex").getAsInt());
         assertEquals(6, face.getAsJsonArray("uv").get(3).getAsDouble());
-        var baseline = builder.targetVersion("1.21.4").build();
+        var baseline = builder.rotationMode(RotationMode.LEGACY).build();
         var fixed = baseline.resources().stream().filter(file -> file.path().contains("/models/"))
             .map(file -> Inputs.json(file.bytes())).filter(model -> model.has("display")).findFirst().orElseThrow();
         assertEquals(90, fixed.getAsJsonObject("display").getAsJsonObject("fixed").getAsJsonArray("rotation").get(2).getAsDouble(), 1e-7);
         var unrotated = fixed.getAsJsonArray("elements").get(0).getAsJsonObject();
         assertFalse(unrotated.has("rotation"));
         assertEquals(8, unrotated.getAsJsonArray("from").get(0).getAsDouble(), 1e-7);
-        builder.targetVersion("26.4");
+        builder.rotationMode(RotationMode.FREE);
         Files.writeString(path, json.toString().replace("[0,0,90]", "[30,90,50]"));
         var rotation = PlayerModelTest.resolved(builder.build()).values().stream()
             .map(model -> model.getAsJsonArray("elements").get(0).getAsJsonObject())

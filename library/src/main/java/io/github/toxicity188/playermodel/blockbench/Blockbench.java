@@ -11,6 +11,7 @@ import io.github.toxicity188.playermodel.equipment.Geometry;
 import io.github.toxicity188.playermodel.equipment.Texture;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -187,12 +188,12 @@ public final class Blockbench {
             if (parts.isEmpty()) throw new IllegalArgumentException("No visible cubes in " + slot);
             var geometry = new Geometry();
             parts.forEach((limb, cubes) -> {
-                var placements = compiler.baseline() ? CubeRotationGroups.group(cubes) : List.<CubeRotationGroups.Placement>of();
+                var placements = compiler.rotationMode() == RotationMode.LEGACY ? CubeRotationGroups.group(cubes) : null;
                 var batches = new LinkedHashMap<Quaterniond, JsonArray>();
                 var identity = new Quaterniond();
                 for (int i = 0; i < cubes.size(); i++) {
                     var cube = cubes.get(i);
-                    var placement = compiler.baseline() ? placements.get(i) : null;
+                    var placement = placements == null ? null : placements.get(i);
                     var fixed = placement == null ? identity : placement.fixed();
                     try {
                         batches.computeIfAbsent(fixed, ignored -> new JsonArray()).add(element(cube, placement, geometry));

@@ -40,13 +40,13 @@ The following packages are relative to `io.github.toxicity188.playermodel`.
 
 | Package | Public types |
 | --- | --- |
-| model | CompiledParts, ModelData, PlayerLimb, Wing |
+| model | CompiledParts, DisplayContext, ModelData, PlayerLimb, RotationMode, Wing |
 | skin | SkinLayer, SkinType |
 | equipment | EquipmentData, EquipmentSlot |
 | pack | PackResource, ResourceKey |
 | vanilla | VanillaAssets |
 
-Compiler classes, Blockbench records and input readers marked `@ApiStatus.Internal` are implementation details. The package migration preserves limb order and custom model data indices. Rebuild packs that use [free cube rotations](#free-cube-rotations) on 1.21.4.
+Compiler classes, Blockbench records and input readers marked `@ApiStatus.Internal` are implementation details. The package migration preserves limb order and custom model data indices. Existing builders now default to `LEGACY`. To retain the previous 26.3 and 26.4 output, select [`RotationMode.FREE`](#free-cube-rotations).
 
 ## Quick start
 
@@ -54,7 +54,9 @@ Compiler classes, Blockbench records and input readers marked `@ApiStatus.Intern
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
@@ -66,8 +68,9 @@ import javax.imageio.ImageIO;
 var assets = VanillaAssets.fromJar("26.4", Path.of("26.4.jar"));
 var model = PlayerModel.builder()
     .namespace("bettermodel")
-    .targetVersion("26.4")
     .vanillaAssets(assets)
+    .rotationMode(RotationMode.LEGACY) // Default
+    .displayContexts(DisplayContext.FIXED, DisplayContext.HEAD) // Default is FIXED alone
     .equipmentDirectory(Path.of("examples"))
     .build();
 for (var resource : model.resources()) {
@@ -114,7 +117,9 @@ var leather = originals.get("assets/minecraft/equipment/leather.json");
 if (leather != null) leather.writeTo(destination);
 ```
 
-Use an HTTP client with redirects disabled. The caller keeps ownership. The two-argument download creates and closes its own client. The downloader consults the exact manifest entry and checks metadata and client SHA-1 before atomically replacing the cached JAR. Use `fromJar` or `of(version, files)` for zero network access. A local archive's `version.json`, when present, must match the declared version. Explicit sources must also match the builder target.
+Use an HTTP client with redirects disabled. The caller keeps ownership. The two-argument download creates and closes its own client. The downloader consults the exact manifest entry and checks metadata and client SHA-1 before atomically replacing the cached JAR. Use `fromJar` or `of(version, files)` for zero network access. A local archive's `version.json`, when present, must match the declared version.
+
+The client ID identifies the source and cache entry. It starts with an ASCII letter or digit and can also contain dots, underscores and hyphens. An explicit `targetVersion(id)` checks that the vanilla source matches. Omit it to use the source's own ID. Equipment definitions and palette paths determine extraction. Neither the ID nor the asset layout selects a rotation mode. Successful download alone does not establish schema compatibility.
 
 `extract()` returns an immutable map in original path order. It reads the supported humanoid, leggings and wing assets, including trim masks and palettes. It validates the selection before returning and never writes files. Each call and each build reads its own snapshot. Skip extraction when only compiling. `PackResource.size()` reports bytes. `openStream()` starts at offset zero. `writeTo(output)` leaves the destination open and unflushed. See the [external asset layout proposal](docs/external-assets.md) for future editing and migration options.
 
@@ -124,17 +129,21 @@ The compiler and downloader each derive a Gson configuration from their argument
 
 ## Pack and item contract
 
-| Target client | Resource format | Rotation |
-| --- | --- | --- |
-| 1.21.4 | 46 | Single axis 0, ±22.5, ±45. Cubes can share a FIXED rotation and use different legal element angles. |
-| 26.3 | 97.1 | XYZ cuboid fields, applied X then Y then Z |
-| 26.4 (default) | 104.0 | Same cuboid representation as 26.3 |
+| Client | Resource format | Compatible rotation modes | Evidence |
+| --- | --- | --- | --- |
+| 1.21.4 | 46 | LEGACY | Official JAR regression tests |
+| [1.21.6](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-6) | 63 | LEGACY. Single-axis angles now span −45° to +45° continuously. | Release notes |
+| [1.21.9](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-9) | 69.0 | LEGACY. Adds `on_shelf`. | Release notes |
+| [1.21.11](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-11) | 75.0 | LEGACY, FREE. Adds multi-axis elements. | Release notes and offline JAR compilation |
+| 26.2 | 88.0 | LEGACY, FREE | Offline JAR compilation |
+| 26.3 | 97.1 | LEGACY, FREE | Official JAR regression tests |
+| 26.4 | 104.0 | LEGACY, FREE | Official JAR regression tests and MCTest |
 
-Only the listed versions are accepted. Client version determines the pack profile, including when ViaVersion bridges a different server version. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. By default, files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
+Choose the format and rotation mode for the consuming client, including when ViaVersion bridges a different server version. The table distinguishes client capabilities from tested asset layouts. Supply your own `pack.mcmeta`. For 26.4 use `{"pack":{"description":"PlayerModel","min_format":[104,0],"max_format":[104,0]}}`. Use `pack_format: 46` on 1.21.4. By default, files under `assets/<namespace>/items/player` select content under `models/item` and `textures/item`. Assets use canonical namespace and path identity, with bare paths defaulting to minecraft.
 
 ### Shared item models
 
-Equipment batches with multiple distinct texture bindings share one geometry model. It owns the elements and any FIXED rotation. Each child supplies `parent` and `textures`, including the particle texture. Trim masks share the geometry left after selecting their faces and assigning tint index zero. Single-use geometry stays inline. Translucent skin pixels inherit the opaque pixel model and override its textures.
+Equipment batches with multiple distinct texture bindings share one geometry model. It owns the elements and any display rotations. Each child supplies `parent` and `textures`, including the particle texture. Trim masks share the geometry left after selecting their faces and assigning tint index zero. Single-use geometry stays inline. Translucent skin pixels inherit the opaque pixel model and override its textures.
 
 Include every entry from `resources()`, including parents that no item references directly. This changes model paths, JSON and pack hashes. Rebuild the pack and use the matching item data. Equipment IDs and CMD layouts are unchanged. [Measurements and client checks](verification/REPORT.md) cover all three format profiles.
 
@@ -195,7 +204,8 @@ var reset = selection.clearTexture().clearColor().clearTrim().build();
 * Replace resource enum lookup with an asset and slot. The Java presets preserve the geometry and UVs of the ten ArmorModel templates. The helmet maps to HEAD. Chest uses chest, waist and upper arms. Leggings use hip, upper legs and the #1 sections of both forelegs. Feet use the #0 sections of both forelegs. BetterModel previously selected the entire mixed foreleg template from boots. Splitting the two materials allows independent leggings and boots. No separate vanilla forearm is generated.
 * Equipment strings contain the full asset key and optional pattern and variant keys. Colors hold dye at 0 and the eight palette entries at 1–8 in source order. Unused entries default to white. Extra independent layer defaults start at 9. A selected dye replaces all dyeable layers. Non-dyeable overlays ignore the color. The selected texture variant identifies the armor material, or the asset key when no variant is selected. A matching trim material uses its `_darker` palette if available. Unsupported custom trims throw.
 * Each model binds only the numbered textures used by its faces. The first used binding supplies the particle texture. Rebuild packs containing multi-texture equipment because their content-addressed model paths may change. Item keys and CMD indices stay the same.
-* Supply existing texture pairs with `VanillaAssets.of(version, files)` using a map of relative paths to byte arrays. For an old `knight` pair use `assets/example/equipment/knight.json` with the definition below, and put PNGs at `assets/example/textures/entity/equipment/{humanoid,humanoid_leggings}/knight.png`. Then select `example:knight`. Use `textures/trims/entity/{humanoid,humanoid_leggings}/<pattern>.png` and `textures/palettes/trim/<material>.png` for masks and 8×1 palettes. For 1.21.4 use `textures/trims/color_palettes`. With no base palette, the legacy eight grayscale bands are used. All paths include the relevant `assets/<namespace>/` prefix.
+* Supply existing texture pairs with `VanillaAssets.of(version, files)` using a map of relative paths to byte arrays. For an old `knight` pair use `assets/example/equipment/knight.json` with the definition below, and put PNGs at `assets/example/textures/entity/equipment/{humanoid,humanoid_leggings}/knight.png`. Then select `example:knight`. Use `textures/trims/entity/{humanoid,humanoid_leggings}/<pattern>.png` for masks.
+* Put each 8×1 material palette under `textures/palettes/trim/` or `textures/trims/color_palettes/` relative to `assets/<namespace>/`. Defining the same material ID twice fails extraction. The compiler looks under `assets/minecraft/textures/` for `palettes/trim_base.png` first and then `trims/color_palettes/trim_palette.png`. With no base palette it uses eight grayscale bands.
 
 ```json
 {"layers":{
@@ -206,9 +216,28 @@ var reset = selection.clearTexture().clearColor().clearTrim().build();
 
 ### Free cube rotations
 
-On 1.21.4 the compiler factors each cube's accumulated orientation into a shared `display.fixed` rotation and a legal element rotation. It tests the inverse-transformed center and inflated dimensions against item bounds before grouping. It searches each slot and limb independently. Ties favor identity and existing orientations. The compiler preserves outliner order within a group and emits groups in order of first use.
+`LEGACY` is the default for every source. BetterModel's `CubeRotationGroups` algorithm factors each accumulated cube orientation into a shared display rotation and a single-axis element rotation of 0°, ±22.5° or ±45°. It tests the inverse-transformed center and inflated dimensions against item bounds before grouping. It searches each slot and limb independently. Ties favor identity and existing orientations. The compiler preserves outliner order within a group and emits groups in order of first use.
 
-The compiler starts with a greedy cover and searches for a smaller cover by connected component. It limits exact search to components with at most 256 distinct sets of feasible placements and 50,000 visited states per limb per slot. Larger inputs retain a valid cover without a minimum-size guarantee. Changing groups can change generated model hashes and directional shading. Rebuild the matching pack. Item keys, CMD indices and the native XYZ path on 26.3 and 26.4 are unchanged.
+The compiler starts with a greedy cover and searches for a smaller cover by connected component. It limits exact search to components with at most 256 distinct sets of feasible placements and 50,000 visited states per limb per slot. Larger inputs retain a valid cover without a minimum-size guarantee.
+
+`displayContexts(...)` replaces the default `FIXED` selection. Choose every context where the model needs its group rotation. The compiler copies the selection, removes duplicates and serializes in enum order. Empty selections and `NONE` are rejected because `NONE` bypasses model transforms. Select `ON_SHELF` only for clients that support it. Minecraft can inherit the right-hand transform when the left one is missing. Select both hands explicitly to get the Y and Z sign correction for the left hand.
+
+```java
+var hands = PlayerModel.builder()
+    .displayContexts(
+        DisplayContext.FIXED,
+        DisplayContext.THIRD_PERSON_LEFT_HAND,
+        DisplayContext.THIRD_PERSON_RIGHT_HAND
+    )
+    .equipmentDirectory(Path.of("examples"))
+    .build();
+var nativeAngles = PlayerModel.builder()
+    .rotationMode(RotationMode.FREE)
+    .equipmentDirectory(Path.of("examples"))
+    .build();
+```
+
+`FREE` writes the element's `x`, `y` and `z` angles directly. Minecraft applies X, then Y, then Z. This mode requires multi-axis support even if the source JAR is older. The compiler omits `display` for FREE and for identity groups. Changing mode or contexts can change model hashes and directional shading. Rebuild the matching pack. Item keys and CMD indices keep their existing layout.
 
 ### Authoring and coordinates
 

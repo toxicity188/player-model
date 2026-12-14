@@ -6,6 +6,8 @@ _Last updated: 2026-12-14_
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
+- [DONE] #0036 Javadoc reports no main description for DisplayContext.key() and leftHand(). [library/src/main/java/io/github/toxicity188/playermodel/model/DisplayContext.java:39] (fixed)
+- [DONE] #0035 Investigate version-gated rotations, vanilla asset extraction and FIXED-only display transforms in Pack. (fixed)
 - [DONE] #0034 Writing textures grouped by equipment batch changed 97 obfuscated PNG assignments in the merged pack. Preserve first registration order to keep the atlas stable. [library/src/main/java/io/github/toxicity188/playermodel/equipment/Equipment.java] (fixed)
 - [DONE] #0033 Measure repeated model geometry serialization and validate parent inheritance for static equipment, trims and skin pixel models. (fixed)
 - [DONE] #0032 Javadoc reported no comment for internal Pack.Naming and defaults(boolean). [library/src/main/java/io/github/toxicity188/playermodel/pack/Pack.java:49] (fixed)
@@ -14,16 +16,12 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0029 PlayerModel API integration: trace BetterModel managers, Gson and selector/CMD paths, vanilla extraction and offline cache ownership. (fixed)
 - [DONE] #0028 Investigate custom geometry darker trim selection, duplicate geometry emission, texture cache misses and CMD allocation against DynamicUV and ArmorModel. (fixed)
 - [DONE] #0027 GalleryArmorTest fails offline with NoClassDefFoundError: org/joml/Vector3dc because Paper supplies the plugin's excluded JOML dependency only at server runtime. (fixed)
-- [DONE] #0026 MCTest stride and roll show Steve's blue inner thighs and shins through the three armor sets. Hip-mounted tabard crosses raised thigh. Resolve in mesh and UV layout. (fixed)
-- [DONE] #0025 Verify each RPG limb binding against animated BetterModel steve. Static gallery rotates only four distal limbs and cannot demonstrate chest/waist inheritance. (fixed)
-- ...and 24 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 26 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - User approved Paper 26.3 build 277 with BetterModel 3.8.0 and ViaVersion 5.13.0 for the Fabric 26.4 client. Use pack format 104.0 for 26.4 and separate gallery263 world. Retain baseline and offline profiles.
-- Reuse BetterModel fixed display rotation factorization on baseline 1.21.4 for non-element angles. Keep native ZYX cuboid rotations on 26.3 and 26.4. Do not silently snap or drop arbitrary rotations.
 - Keep PlayerModel at the root. Move public values into model, pack, equipment, skin and vanilla. Mark cross-package compiler types internal and hide them from Javadoc. Bind inputs only and retain pack emission.
 - Use the 12 BetterModel v3 BoneTags and case-insensitive leading underscore tokens in Blockbench. Keep exact legacy limb names and standalone dyed. A distinct limb in the same prefix fails, a nested tag switches attachment without resetting transforms. Combine by slot and limb.
-- Port BetterModel v3 97db4856 CubeRotationGroups for 1.21.4 only. Use double JOML quaternions, filter by inverse-transformed bounds per cube, keep author order for emission, and bound branch-and-bound work for large connected components. Compare legacy and native geometry in one 26.4 MCTest pack.
 - Replace built-in preset lookups with package-private Java skin UV layouts and armor geometry. Keep DynamicUV face order, ArmorModel inner/outer order, asymmetric pivots and UVs, and original integer versus decimal JSON numbers. Build fresh output per compilation.
 - Compile armor from limb and wing Geometry, ordered Texture layers and optional TrimTexture masks. Index overrides by asset, slot and face texture number. Keep CMD strings 0 and 1 and add string 2 only for registered variants. Reserve BBModel texture names trim.<index>.<pattern>.png in the asset...
 - Use BetterModel 3.8.0 steve roll in the test plugin only. Create a separate ModelRenderer with the original bone hierarchy and animations, attach PlayerModel skin and armor to a single DummyTracker, and compare joint positions during motion.
@@ -33,6 +31,9 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Match BetterModel v3 PackObfuscator.Order exactly (k,m,n,l and least-significant digit first). Use separate per-build path spaces and shared external naming functions for same-namespace merges. Keep logical selectors and default paths.
 - Collect distinct equipment material bindings per geometry batch before writing. Emit a geometry-only parent only for multiple distinct bindings, preserve single-use models and compare inherited models against original flat pack fingerprints.
 - Skin test measured 992,055 bytes flat, 1,259,271 bytes with separate parents, and 963,956 bytes reusing opaque models as parents. Use opaque as parent for translucent pixels and leave binary overlays flat.
+- Use explicit RotationMode.LEGACY by default for every client, with opt-in FREE. Keep the existing BetterModel cover solver. Apply group rotations in canonical DisplayContext order, default FIXED, compensating left-hand Y/Z. Validate explicit target against the asset ID and infer trim layout from...
+- The 26.3/26.4 gallery explicitly requests FREE to keep its native XYZ comparison. Client version no longer selects an emission mode.
+- CubeRotationGroups from BetterModel v3 97db4856 applies to LEGACY on any client. Preserve double precision, bounds checks, bounded search and author order.
 
 ## Notes
 - gotcha: 26.4 trim masks are grayscale. ImageIO getRGB changes raw 192 to 225. Match raw grayscale samples to trim_base.png, not converted brightness, to preserve all eight shades.

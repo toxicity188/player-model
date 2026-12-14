@@ -30,6 +30,10 @@ import static io.github.toxicity188.playermodel.pack.Pack.object;
 final class Vanilla {
     private static final String BODY = "humanoid";
     private static final String LEGS = "humanoid_leggings";
+    private static final String LEGACY_PALETTES = "textures/trims/color_palettes/";
+    private static final String PALETTES = "textures/palettes/trim/";
+    private static final String LEGACY_BASE = LEGACY_PALETTES + "trim_palette.png";
+    private static final String BASE = "textures/palettes/trim_base.png";
     private final Map<ResourceKey, Resolved> equipment = new TreeMap<>();
     private final Map<ResourceKey, List<Integer>> colors = new TreeMap<>();
     private final Map<String, byte[]> files;
@@ -37,11 +41,9 @@ final class Vanilla {
 
     Vanilla(Gson gson, String version, Map<String, byte[]> files) {
         this.files = files;
-        boolean baseline = version.equals("1.21.4");
-        var basePath = baseline ? "trims/color_palettes/trim_palette" : "palettes/trim_base";
-        var base = "assets/minecraft/textures/" + basePath + ".png";
+        var base = "assets/minecraft/" + BASE;
+        if (!files.containsKey(base)) base = "assets/minecraft/" + LEGACY_BASE;
         var shades = files.containsKey(base) ? palette(image(base)) : List.<Integer>of();
-        var palettes = baseline ? "trims/color_palettes/" : "palettes/trim/";
         for (var kind : List.of(BODY, LEGS)) masks.put(kind, new TreeMap<>());
         files.forEach((path, data) -> {
             var parts = path.split("/", 3);
@@ -57,8 +59,12 @@ final class Vanilla {
                     ));
                 } else if (name.startsWith("textures/entity/equipment/")) {
                     Inputs.image(data);
-                } else if (name.startsWith("textures/" + palettes) && !name.equals("textures/" + basePath + ".png")) {
-                    colors.put(key(parts[1], name, "textures/" + palettes, ".png"), palette(Inputs.image(data)));
+                } else if (name.startsWith(PALETTES) || name.startsWith(LEGACY_PALETTES) && !name.equals(LEGACY_BASE)) {
+                    var prefix = name.startsWith(PALETTES) ? PALETTES : LEGACY_PALETTES;
+                    var id = key(parts[1], name, prefix, ".png");
+                    if (colors.putIfAbsent(id, palette(Inputs.image(data))) != null) {
+                        throw new IllegalArgumentException("Duplicate trim palette " + id);
+                    }
                 } else {
                     for (var kind : masks.keySet()) {
                         var prefix = "textures/trims/entity/" + kind + "/";

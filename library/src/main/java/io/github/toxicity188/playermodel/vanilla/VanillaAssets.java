@@ -82,28 +82,28 @@ public final class VanillaAssets {
     }
 
     /**
-     * Checks the requested pack profile.
+     * Checks that the client identifier is a single safe cache file name component.
      *
      * @param version game version
-     * @return the supported version
-     * @throws IllegalArgumentException for unsupported versions
+     * @return the unchanged identifier
+     * @throws IllegalArgumentException for invalid identifiers
      * @hidden
      */
     @ApiStatus.Internal
     public static String checkVersion(String version) {
-        return switch (version) {
-            case "1.21.4", "26.3", "26.4" -> version;
-            default -> throw new IllegalArgumentException("Unsupported Minecraft version " + version);
-        };
+        if (!version.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            throw new IllegalArgumentException("Invalid Minecraft version " + version);
+        }
+        return version;
     }
 
     /**
      * Registers a local archive without downloading it.
      *
-     * @param version supported game version (1.21.4, 26.3 or 26.4)
+     * @param version exact client identifier
      * @param jar path to a caller-owned client jar, opened on each build
      * @return an offline source for the exact client version and local jar
-     * @throws IllegalArgumentException for an unsupported game version
+     * @throws IllegalArgumentException for an invalid client identifier
      * @since 1.0.0
      */
     @Contract(value = "_, _ -> new", pure = true)
@@ -117,7 +117,7 @@ public final class VanillaAssets {
      * @param version exact game version
      * @param files canonical equipment paths and bytes, at most 8 MiB per file and 128 MiB in total
      * @return a snapshot of equipment definitions, PNG layers, masks and palettes keyed by pack path
-     * @throws IllegalArgumentException for an unsupported version, invalid path or size limit violation
+     * @throws IllegalArgumentException for an invalid identifier, invalid path or size limit violation
      * @since 1.0.0
      */
     public static @NotNull VanillaAssets of(@NotNull String version, @NotNull Map<String, byte[]> files) {
@@ -136,7 +136,7 @@ public final class VanillaAssets {
     }
 
     /**
-     * Identifies the target profile.
+     * Identifies the source client.
      *
      * @return the exact game version
      * @since 1.0.0
@@ -161,13 +161,13 @@ public final class VanillaAssets {
      * Adds the source to a matching compiler.
      *
      * @param compiler destination
-     * @param target client version
+     * @param target expected client version, or null to use the source version
      * @throws IllegalArgumentException for a version mismatch or invalid assets
      * @hidden
      */
     @ApiStatus.Internal
-    public void compile(Equipment.Compiler compiler, String target) {
-        if (!target.equals(version)) {
+    public void compile(Equipment.Compiler compiler, @Nullable String target) {
+        if (target != null && !target.equals(version)) {
             throw new IllegalArgumentException("Client version mismatch: expected " + target + ", got " + version);
         }
         load(compiler.gson()).compile(compiler);
@@ -217,10 +217,10 @@ public final class VanillaAssets {
     /**
      * Consults Mojang metadata, verifies SHA-1 and length, and atomically replaces a bad cache entry.
      *
-     * @param version exact supported game version
+     * @param version exact client identifier in the Mojang manifest
      * @param cacheDirectory caller-owned cache
      * @return the verified local source
-     * @throws IllegalArgumentException for unsupported versions or malformed metadata
+     * @throws IllegalArgumentException for invalid identifiers or malformed metadata
      * @throws UncheckedIOException     on transport, cache or integrity failure
      * @since 1.0.0
      */
@@ -234,12 +234,12 @@ public final class VanillaAssets {
      * Downloads and verifies the exact client using caller-owned dependencies.
      * The HTTP client must disable redirects and remains open. Metadata uses fixed field names.
      *
-     * @param version exact supported game version
+     * @param version exact client identifier in the Mojang manifest
      * @param cacheDirectory caller-owned cache
      * @param gson metadata binding configuration
      * @param http shared HTTP client with redirects disabled
      * @return verified local source for offline extraction or compilation
-     * @throws IllegalArgumentException for unsupported versions, redirects or malformed metadata
+     * @throws IllegalArgumentException for invalid identifiers, redirects or malformed metadata
      * @throws UncheckedIOException on interruption, transport, cache or integrity failure
      * @since 1.0.0
      */

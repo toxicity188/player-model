@@ -108,7 +108,7 @@ final class CubeRotationGroups {
         for (var element : ELEMENTS) {
             var inverse = element.rotation.conjugate(new Quaterniond());
             for (var rotation : distinct) {
-                // Full orientation = display.fixed * element.
+                // Full orientation = group display rotation * element rotation.
                 var fixed = rotation.mul(inverse, new Quaterniond()).normalize();
                 seeds.get(rotation).add(new Choice(candidate(fixed), element));
             }

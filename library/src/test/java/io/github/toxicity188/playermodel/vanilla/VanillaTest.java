@@ -64,12 +64,19 @@ class VanillaTest {
         for (int x = 1; x < 8; x++) image.setRGB(x, 0, 0);
         files.put("assets/test/textures/trims/entity/humanoid/border.png", Inputs.png(image));
         var builder = PlayerModel.builder().omitMinecraftNamespace(false).vanillaAssets(VanillaAssets.of("26.4", files));
+        files.put("assets/test/textures/trims/color_palettes/pink.png", png);
+        var duplicate = VanillaAssets.of("1.21.11", files);
+        assertTrue(assertThrows(IllegalArgumentException.class, duplicate::extract).getMessage().contains("test:pink"));
+        files.remove("assets/test/textures/palettes/trim/pink.png");
+        var legacy = VanillaAssets.of("1.21.11", files);
         files.remove("assets/test/textures/entity/equipment/humanoid/base.png");
         var model = builder.build();
         PlayerModelTest.closed(model);
         // Original skin and armor JSON presets, including both foreleg textures.
         var expected = "4ac758a29959de54819228dd275a10f4171ab4a0048dfc5fc4c593cc899ca137";
         assertEquals(expected, PlayerModelTest.flatFingerprint(model));
+        assertEquals(expected, PlayerModelTest.flatFingerprint(PlayerModel.builder().omitMinecraftNamespace(false)
+            .vanillaAssets(legacy).build()));
         assertEquals(PlayerModelTest.fingerprint(model), PlayerModelTest.fingerprint(builder.build()));
         var request = EquipmentData.builder().asset(ResourceKey.parse("test:nested/suit")).slot(EquipmentSlot.HEAD);
         assertEquals(0x112233, requireNonNull(model.equipment(request.build()).part(PlayerLimb.HEAD)).colors().getFirst());
@@ -272,11 +279,12 @@ class VanillaTest {
         var base = URI.create("http://127.0.0.1:" + host.getAddress().getPort());
         var count = new AtomicInteger();
         var jar = "local client".getBytes(StandardCharsets.UTF_8);
-        var metadata = Pack.object("id", "26.4", "downloads", Pack.object("client", Pack.object(
+        var version = "1.21.6";
+        var metadata = Pack.object("id", version, "downloads", Pack.object("client", Pack.object(
             "url", base + "/client", "sha1", Pack.digest("SHA-1", jar), "size", jar.length
         ))).toString().getBytes(StandardCharsets.UTF_8);
         var manifest = Pack.object("versions", List.of(Pack.object(
-            "id", "26.4", "url", base + "/metadata", "sha1", Pack.digest("SHA-1", metadata)
+            "id", version, "url", base + "/metadata", "sha1", Pack.digest("SHA-1", metadata)
         ))).toString().getBytes(StandardCharsets.UTF_8);
         var responses = new HashMap<>(Map.of("/manifest", manifest, "/metadata", metadata, "/client", jar));
         host.createContext("/", exchange -> {
@@ -303,26 +311,29 @@ class VanillaTest {
             .create();
         try (var http = HttpClient.newHttpClient()) {
             var endpoint = base.resolve("/manifest");
-            var path = cache.resolve("26.4.jar");
-            VanillaAssets.download("26.4", cache, gson, http, endpoint);
-            VanillaAssets.download("26.4", cache, gson, http, endpoint);
+            for (var invalid : List.of("", "..", "../client", "a/b", "a\\b", "C:foo")) {
+                assertThrows(IllegalArgumentException.class, () -> VanillaAssets.download(invalid, cache, gson, http, endpoint));
+            }
+            var path = cache.resolve(version + ".jar");
+            assertEquals(version, VanillaAssets.download(version, cache, gson, http, endpoint).version());
+            VanillaAssets.download(version, cache, gson, http, endpoint);
             assertEquals(1, count.get());
             assertTrue(reads.get() > 0);
             Files.write(path, new byte[jar.length]);
-            VanillaAssets.download("26.4", cache, gson, http, endpoint);
+            VanillaAssets.download(version, cache, gson, http, endpoint);
             assertArrayEquals(jar, Files.readAllBytes(path));
             assertEquals(2, count.get());
             Files.writeString(path, "bad");
             responses.put("/client", new byte[jar.length]);
-            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, gson, http, endpoint));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download(version, cache, gson, http, endpoint));
             assertEquals("bad", Files.readString(path));
-            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.4", cache, gson, http, base.resolve("/missing")));
+            assertThrows(UncheckedIOException.class, () -> VanillaAssets.download(version, cache, gson, http, base.resolve("/missing")));
             assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("1.21.4", cache, gson, http, endpoint));
             var mismatch = Inputs.json(manifest);
             mismatch.getAsJsonArray("versions").get(0).getAsJsonObject().addProperty("id", "26.3");
             responses.put("/manifest", mismatch.toString().getBytes(StandardCharsets.UTF_8));
             var error = assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.3", cache, gson, http, endpoint));
-            assertTrue(error.getMessage().contains("Expected 26.3, got 26.4"));
+            assertTrue(error.getMessage().contains("Expected 26.3, got " + version));
             assertFalse(Files.exists(cache.resolve("26.3.jar")));
         } finally {
             host.stop(0);

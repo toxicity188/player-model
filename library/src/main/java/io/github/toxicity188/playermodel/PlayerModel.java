@@ -7,8 +7,10 @@ import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
@@ -27,6 +29,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +41,7 @@ import java.util.function.UnaryOperator;
 /**
  * Thread-safe compiled pack and runtime item data. Each {@link PlayerLimb} uses a separate display.
  * <pre>{@code
- * var model = PlayerModel.builder().namespace("example").targetVersion("26.4").build();
+ * var model = PlayerModel.builder().namespace("example").build();
  * var head = model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD);
  * }</pre>
  *
@@ -53,12 +56,12 @@ public final class PlayerModel {
     private PlayerModel(Builder builder) {
         var pack = new Pack(
             builder.namespace,
-            builder.version,
+            builder.displayContexts,
             builder.naming != null ? builder.naming : Pack.Naming.defaults(builder.obfuscate),
             builder.gson,
             builder.omitMinecraftNamespace
         );
-        var compiler = new Equipment.Compiler(pack);
+        var compiler = new Equipment.Compiler(pack, builder.rotationMode);
         if (builder.vanilla != null) {
             builder.vanilla.compile(compiler, builder.version);
         }
@@ -195,7 +198,7 @@ public final class PlayerModel {
     ) {}
 
     /**
-     * Single-threaded, reusable builder. Defaults to namespace playermodel and version 26.4.
+     * Single-threaded, reusable builder. Defaults to namespace playermodel and legacy rotations in FIXED.
      *
      * @since 1.0.0
      */
@@ -204,7 +207,9 @@ public final class PlayerModel {
         private final List<Source> sources = new ArrayList<>();
         private final List<Consumer<Equipment.Compiler>> materials = new ArrayList<>();
         private String namespace = "playermodel";
-        private String version = "26.4";
+        private @Nullable String version;
+        private RotationMode rotationMode = RotationMode.LEGACY;
+        private List<DisplayContext> displayContexts = List.of(DisplayContext.FIXED);
         private @Nullable Pack.Naming naming;
         private boolean obfuscate;
         private @Nullable VanillaAssets vanilla;
@@ -256,16 +261,50 @@ public final class PlayerModel {
         }
 
         /**
-         * Selects the client schema.
+         * Checks the version of an optional vanilla source at build time. By default the source
+         * supplies its own version. This check does not select the output rotation format.
          *
          * @param value exact game version
-         * @return this builder targeting 1.21.4, 26.3 or 26.4
-         * @throws IllegalArgumentException if this version has no supported profile
+         * @return this builder
+         * @throws IllegalArgumentException for an invalid client identifier
          * @since 1.0.0
          */
         @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder targetVersion(@NotNull String value) {
             version = VanillaAssets.checkVersion(value);
+            return this;
+        }
+
+        /**
+         * Selects the Blockbench rotation format. Defaults to {@link RotationMode#LEGACY}.
+         *
+         * @param value output mode supported by the consuming client
+         * @return this builder
+         * @since 1.0.0
+         */
+        @Contract(value = "_ -> this", mutates = "this")
+        public @NotNull Builder rotationMode(@NotNull RotationMode value) {
+            rotationMode = Objects.requireNonNull(value);
+            return this;
+        }
+
+        /**
+         * Replaces the contexts for legacy group rotations. Defaults to {@link DisplayContext#FIXED}.
+         * Free rotations and identity groups omit the display transform.
+         *
+         * @param values contexts copied in enum order, ignoring duplicates
+         * @return this builder
+         * @throws IllegalArgumentException if empty or containing {@link DisplayContext#NONE}
+         * @since 1.0.0
+         */
+        @Contract(value = "_ -> this", mutates = "this")
+        public @NotNull Builder displayContexts(@NotNull DisplayContext @NotNull ... values) {
+            var contexts = EnumSet.noneOf(DisplayContext.class);
+            Collections.addAll(contexts, values);
+            if (contexts.isEmpty() || contexts.contains(DisplayContext.NONE)) {
+                throw new IllegalArgumentException("Select at least one display context and exclude NONE");
+            }
+            displayContexts = List.copyOf(contexts);
             return this;
         }
 

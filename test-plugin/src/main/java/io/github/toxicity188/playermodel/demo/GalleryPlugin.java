@@ -5,8 +5,10 @@ import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.model.Wing;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
@@ -90,14 +92,15 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             var local = cache.resolve(version + ".jar");
             var assets = Files.exists(local) ? VanillaAssets.fromJar(version, local) : VanillaAssets.download(version, cache);
             var obfuscate = Boolean.parseBoolean(System.getenv("PLAYERMODEL_OBFUSCATE"));
-            var builder = PlayerModel.builder().targetVersion(version).vanillaAssets(assets).obfuscate(obfuscate);
+            var builder = PlayerModel.builder().vanillaAssets(assets).rotationMode(RotationMode.FREE).obfuscate(obfuscate);
             try (var input = Objects.requireNonNull(getResource("rotations.bbmodel"))) {
                 var data = input.readAllBytes();
                 var crest = ResourceKey.parse("example:crest");
                 builder.equipment(crest, data);
                 baseline = PlayerModel.builder()
                     .namespace("baseline")
-                    .targetVersion("1.21.4")
+                    .rotationMode(RotationMode.LEGACY)
+                    .displayContexts(DisplayContext.FIXED, DisplayContext.THIRD_PERSON_LEFT_HAND)
                     .equipment(crest, data)
                     .obfuscate(obfuscate)
                     .build();
@@ -265,6 +268,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             "folded",
             "spread",
             "rotation_fixed",
+            "rotation_left",
             "rotation_xyz",
             "red",
             "blue",
@@ -432,16 +436,18 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             case "bare" -> bare;
             case "slim" -> slim;
             case "alex" -> alex;
-            case "classic", "rotation_fixed", "rotation_xyz" -> classic;
+            case "classic", "rotation_fixed", "rotation_left", "rotation_xyz" -> classic;
             default -> steve;
         };
         boolean bent = scene.equals("joint");
         render(base, skin, bent, false);
-        if (scene.equals("rotation_fixed") || scene.equals("rotation_xyz")) {
-            var source = scene.equals("rotation_fixed") ? baseline : model;
+        if (scene.startsWith("rotation_")) {
+            var source = scene.equals("rotation_xyz") ? model : baseline;
             var crest = EquipmentData.builder().asset(ResourceKey.parse("example:crest"))
                 .slot(EquipmentSlot.HEAD).color(0xE62735).build();
-            render(base, source.equipment(crest), false, false);
+            var context = scene.equals("rotation_left")
+                ? ItemDisplay.ItemDisplayTransform.THIRDPERSON_LEFTHAND : ItemDisplay.ItemDisplayTransform.FIXED;
+            render(base, source.equipment(crest), false, false, context);
             return;
         }
         if (Set.of("classic", "slim", "bare", "steve", "alex", "joint", "empty").contains(scene)) return;
@@ -490,10 +496,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     }
 
     private void render(Location base, CompiledParts parts, boolean bent, boolean glint) {
+        render(base, parts, bent, glint, ItemDisplay.ItemDisplayTransform.FIXED);
+    }
+
+    private void render(Location base, CompiledParts parts, boolean bent, boolean glint, ItemDisplay.ItemDisplayTransform context) {
         parts.parts().forEach((limb, data) -> {
             var rotation = new Quaternionf();
             if (bent && limb.name().contains("FORE")) rotation.rotateX(limb.name().endsWith("ARM") ? -1.5707964f : 1.5707964f);
-            display(base.clone().add(-limb.x() / 16, limb.y() / 16, 0), item(data, glint), rotation, ItemDisplay.ItemDisplayTransform.FIXED);
+            display(base.clone().add(-limb.x() / 16, limb.y() / 16, 0), item(data, glint), rotation, context);
         });
     }
 

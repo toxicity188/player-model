@@ -7,6 +7,7 @@ import io.github.toxicity188.playermodel.internal.Inputs;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.model.Wing;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
@@ -165,6 +166,7 @@ public final class Equipment {
      */
     public static final class Compiler {
         private final Pack pack;
+        private final RotationMode rotationMode;
         private final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
         private final Map<String, Map<ResourceKey, JsonObject>> items = new TreeMap<>();
         private final Map<Key, Definition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
@@ -174,16 +176,17 @@ public final class Equipment {
         private final Map<List<Geometry.Batch>, Map<Integer, List<Geometry.Batch>>> trimGeometry = new HashMap<>();
         private final Map<Overlay, JsonObject> overlays = new HashMap<>();
 
-        public Compiler(Pack pack) {
+        public Compiler(Pack pack, RotationMode rotationMode) {
             this.pack = pack;
+            this.rotationMode = rotationMode;
         }
 
         public Gson gson() {
             return pack.gson;
         }
 
-        public boolean baseline() {
-            return pack.baseline;
+        public RotationMode rotationMode() {
+            return rotationMode;
         }
 
         private String image(Texture.Png png) {
@@ -201,10 +204,10 @@ public final class Equipment {
         // Fill the item references only after all layers and variants have registered their bindings.
         private void writeModels() {
             models.forEach((batch, materials) -> {
-                var parent = materials.size() > 1 ? pack.parent(batch.elements(), batch.fixed()) : null;
+                var parent = materials.size() > 1 ? pack.parent(batch.elements(), batch.rotation()) : null;
                 materials.values().forEach(material -> {
                     var id = parent == null
-                        ? pack.model(batch.elements(), material.bindings, batch.fixed())
+                        ? pack.model(batch.elements(), material.bindings, batch.rotation())
                         : pack.child(parent, material.bindings);
                     material.references.forEach((tint, reference) -> pack.bind(reference, id, tint));
                 });

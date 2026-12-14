@@ -37,13 +37,13 @@ public final class Geometry {
      * Elements sharing a display transform. The compiler treats the elements as immutable.
      *
      * @param elements model elements in author order
-     * @param fixed FIXED rotation in degrees, or an empty list for identity
+     * @param rotation display rotation in degrees, or an empty list for identity
      * @param bindings distinct texture indices referenced by the faces, in ascending order
      * @param faceOrder ordered face names per element, since JSON object equality ignores key order
      */
     public record Batch(
         JsonArray elements,
-        List<Double> fixed,
+        List<Double> rotation,
         List<Integer> bindings,
         List<List<String>> faceOrder
     ) {
@@ -51,21 +51,21 @@ public final class Geometry {
          * Collects face bindings once before applying materials.
          *
          * @param elements compiled model elements
-         * @param fixed FIXED rotation or an empty list
+         * @param rotation display rotation or an empty list
          */
-        public Batch(JsonArray elements, List<Double> fixed) {
-            this(elements, fixed, bindings(elements));
+        public Batch(JsonArray elements, List<Double> rotation) {
+            this(elements, rotation, bindings(elements));
         }
 
         /**
          * Creates a batch with precomputed binding indices.
          *
          * @param elements compiled model elements
-         * @param fixed FIXED rotation or an empty list for identity
+         * @param rotation display rotation or an empty list for identity
          * @param bindings sorted texture indices
          */
-        public Batch(JsonArray elements, List<Double> fixed, List<Integer> bindings) {
-            this(elements, fixed, bindings, elements.asList().stream()
+        public Batch(JsonArray elements, List<Double> rotation, List<Integer> bindings) {
+            this(elements, rotation, bindings, elements.asList().stream()
                 .map(element -> List.copyOf(element.getAsJsonObject().getAsJsonObject("faces").keySet()))
                 .toList());
         }
@@ -81,7 +81,7 @@ public final class Geometry {
             return List.copyOf(indices);
         }
 
-        // Retain the exact face UVs and rotation, including the FIXED display batch.
+        // Retain the face UVs, element rotations and group transform.
         Batch overlay(int binding) {
             var result = new JsonArray();
             var reference = "#" + binding;
@@ -97,7 +97,7 @@ public final class Geometry {
                 }
                 result.add(copy);
             }
-            return new Batch(result, fixed, List.of(0));
+            return new Batch(result, rotation, List.of(0));
         }
     }
 }

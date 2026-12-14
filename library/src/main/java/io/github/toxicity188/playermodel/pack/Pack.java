@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.nio.charset.StandardCharsets;
@@ -30,11 +31,11 @@ public final class Pack {
     private final Map<String, PackResource> entries = new TreeMap<>();
     private final String namespace;
     private final Naming naming;
-    public final boolean baseline;
+    private final List<DisplayContext> displayContexts;
 
     public Pack(
         String namespace,
-        String version,
+        List<DisplayContext> displayContexts,
         Naming naming,
         Gson gson,
         boolean omitMinecraftNamespace
@@ -43,7 +44,7 @@ public final class Pack {
         this.omitMinecraftNamespace = omitMinecraftNamespace;
         this.namespace = namespace;
         this.naming = naming;
-        baseline = version.equals("1.21.4");
+        this.displayContexts = displayContexts;
     }
 
     /**
@@ -163,21 +164,29 @@ public final class Pack {
         return write("items", mapped(naming.items, name), ".json", encode(object("model", model)));
     }
 
-    public String model(JsonArray elements, JsonObject textures, List<Double> fixed) {
-        return geometry(object("textures", textures), elements, fixed);
+    public String model(JsonArray elements, JsonObject textures, List<Double> rotation) {
+        return geometry(object("textures", textures), elements, rotation);
     }
 
-    public String parent(JsonArray elements, List<Double> fixed) {
-        return geometry(new JsonObject(), elements, fixed);
+    public String parent(JsonArray elements, List<Double> rotation) {
+        return geometry(new JsonObject(), elements, rotation);
     }
 
     public String child(String parent, JsonObject textures) {
         return writeModel(object("parent", parent, "textures", textures));
     }
 
-    private String geometry(JsonObject model, JsonArray elements, List<Double> fixed) {
+    private String geometry(JsonObject model, JsonArray elements, List<Double> rotation) {
         model.add("elements", elements);
-        if (!fixed.isEmpty()) model.add("display", object("fixed", object("rotation", fixed)));
+        if (!rotation.isEmpty()) {
+            var display = new JsonObject();
+            for (var context : displayContexts) {
+                // ItemTransform.apply negates Y and Z for the left hand.
+                var angles = context.leftHand() ? List.of(rotation.getFirst(), -rotation.get(1), -rotation.get(2)) : rotation;
+                display.add(context.key(), object("rotation", angles));
+            }
+            model.add("display", display);
+        }
         return writeModel(model);
     }
 

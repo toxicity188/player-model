@@ -3,7 +3,9 @@ import com.google.gson.GsonBuilder;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
@@ -23,6 +25,8 @@ public final class Consumer {
             .gson(gson)
             .namespace("consumer")
             .targetVersion("26.4")
+            .rotationMode(RotationMode.LEGACY)
+            .displayContexts(DisplayContext.FIXED, DisplayContext.HEAD)
             .equipmentDirectory(Path.of(args[0]))
             .build();
         var head = model.skin(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), SkinType.SLIM)

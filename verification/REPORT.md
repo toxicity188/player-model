@@ -2,6 +2,34 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 버전과 회전 모드 분리
+
+기존에는 `PlayerModel.Builder.targetVersion`과 `VanillaAssets` 생성자·다운로더가 `checkVersion`에서 세 버전만 허용했다. `Pack.baseline`은 1.21.4 여부를 `Equipment.Compiler.baseline()`에 전달했다. `Blockbench`는 그 값으로 회전 분해 여부를 정했고, `Pack.geometry`는 그룹 회전을 `display.fixed`에만 기록했다. `Vanilla`도 1.21.4 여부로 트림 경로를 선택했다.
+
+이제 다운로드는 안전한 클라이언트 ID로 Mojang manifest를 정확히 조회한다. JAR의 `version.json`이 있으면 ID를 대조한다. `targetVersion`을 명시하면 소스와의 일치 여부도 검사한다. 추출기는 파일 경로로 두 팔레트 형식을 인식한다. 같은 팔레트 ID가 양쪽에 있으면 실패한다. 회전은 버전과 독립적으로 `LEGACY`가 기본이며, 갤러리는 비교용으로 `FREE`도 지정한다. 기존 [BetterModel CubeRotationGroups](https://github.com/toxicity188/BetterModel/blob/97db4856a3aaaa2000b4e99cfc8ea32dd2334a0f/api/src/main/java/kr/toxicity/model/api/data/blueprint/CubeRotationGroups.java) 이식본을 재사용했다.
+
+[1.21.6](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-6)은 단일 축에서 −45°부터 +45°까지 허용한다. [1.21.9](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-9)는 `on_shelf`를 추가했다. [1.21.11](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-11)부터 요소에 X, Y, Z 순서로 회전을 적용할 수 있다. 26.4 공식 클라이언트 JAR에서 `javap -p -c`로 `net.minecraft.world.item.ItemDisplayContext`, `net.minecraft.client.resources.model.cuboid`의 `ItemTransforms`, `ItemTransforms$Deserializer`, `ItemTransform.apply`를 확인했다. `NONE`은 변환을 적용하지 않는다. 왼손은 오른손 설정을 상속할 수 있으며 클라이언트가 Y·Z 회전 부호를 반전하므로 왼손 키에 미리 보정한다.
+
+### 자동 검증
+
+```powershell
+.\gradlew.bat clean test check build :library:javadoc :test-plugin:build :library:publishLibraryPublicationToVerificationRepository "-PclientDir=$PWD\.gradle\research"
+node verification/consumer/verify.mjs
+```
+
+라이브러리 32건과 플러그인 1건이 통과했다. 3개 큐브의 모서리 24개를 두 회전 모드에서 오차 1e-8 이내로 대조했다. 변환 가능한 9개 키, 왼손 부호, 선택 순서, 중복, 빈 입력, `NONE`, 텍스처·트림 parent 공유, SHA-256 경로, 난독화, CMD와 리소스 참조를 검사했다. 1.21.4, 26.3, 26.4 공식 JAR의 기존 팩 지문도 일치했다. Java 21 일반·Shadow 소비자가 통과했다. 별도 오프라인 검사에서 1.21.11과 26.2 공식 JAR은 각각 115개와 116개 에셋을 추출했고 각각 리소스 2,887개를 생성했다.
+
+### 실제 클라이언트
+
+[실행 안내](mctest/README.md)에 따라 Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0과 Fabric 26.4에서 `node verification/mctest/control.mjs connect key=f1 rotations`를 실행했다. 1280×720, GUI 배율 2, 정오, 밝기 15로 고정했다. 팩 SHA-1은 `a4dbfe89feb79dee034e4a26c0b296db5a56f3e9`이다. 성공 이벤트 1회, 장면마다 디스플레이 13개를 확인했다.
+
+| 시점 | LEGACY FIXED | LEGACY 3인칭 왼손 | FREE | FIXED와 왼손의 RGB 차이 | FIXED와 FREE의 RGB 차이 |
+| --- | --- | --- | --- | ---: | ---: |
+| 정면 | [PNG](evidence/contexts/rotation_fixed-front.png) | [PNG](evidence/contexts/rotation_left-front.png) | [PNG](evidence/contexts/rotation_xyz-front.png) | 0픽셀 | 2,146픽셀 |
+| 측면 | [PNG](evidence/contexts/rotation_fixed-side.png) | [PNG](evidence/contexts/rotation_left-side.png) | [PNG](evidence/contexts/rotation_xyz-side.png) | 0픽셀 | 420픽셀 |
+
+머리 영역 `520 ≤ x < 760, 115 ≤ y < 280`에서 빨간 장식 마스크(`R > 2G`)는 정면 2,113픽셀, 측면 699픽셀이다. 세 장면 모두 마스크 차이는 0픽셀이다. FREE에서는 면 음영이 다르다. 다른 context와 다른 클라이언트 버전의 실제 렌더링은 이번에 실행하지 않았다. 아래 기록은 이전 검증 결과다.
+
 ## 모델 parent 상속
 
 비교 기준은 PlayerModel `625a5f4f2429e9921d6336f2bb3ebbffd2febad6`이다. 장비는 같은 요소와 face 순서, FIXED 회전을 사용하는 서로 다른 텍스처 조합이 두 개 이상일 때만 geometry 전용 parent를 만든다. 트림은 binding별로 face를 걸러내고 `#0`과 `tintindex: 0`을 적용한 결과를 재사용한다. 색상별 CMD 인덱스는 아이템 정의에 남는다. 텍스처는 원래 등록 순서로 이름을 할당한다. 모델 파일 이름과 팩 해시는 변경되므로 팩을 다시 생성해야 한다.
