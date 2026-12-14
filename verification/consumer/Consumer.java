@@ -39,6 +39,10 @@ public final class Consumer {
         var head = model.skin(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), SkinType.SLIM)
             .part(PlayerLimb.HEAD);
         if (head == null || head.colors().size() != 768) throw new AssertionError("Incorrect head");
+        var cape = model.cape(new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB));
+        if (cape.colors().size() != 372 || !cape.itemModel().namespace().equals("consumer")) {
+            throw new AssertionError("Incorrect cape");
+        }
         var chest = model.equipment(EquipmentData.builder()
             .slot(EquipmentSlot.CHEST)
             .asset(ResourceKey.of("example", "knight"))
@@ -69,6 +73,12 @@ public final class Consumer {
         if (!armor.equipmentSlots().containsKey(suit)) throw new AssertionError("Missing suit");
         var leggings = armor.findEquipment(EquipmentData.of(suit, EquipmentSlot.LEGS));
         if (leggings == null || leggings.parts().size() != 5) throw new AssertionError("Incomplete leggings");
+        var boots = armor.equipment(EquipmentData.of(suit, EquipmentSlot.FEET));
+        var shin = PlayerLimb.LEFT_FORELEG;
+        if (leggings.part(shin) == null || boots.part(shin) == null
+            || leggings.part(shin).itemModel().equals(boots.part(shin).itemModel())) {
+            throw new AssertionError("Missing independent foreleg layers");
+        }
         if (args.length == 2) {
             try (var http = HttpClient.newHttpClient()) {
                 var client = VanillaAssets.download("26.4", Path.of(args[1]), gson, http);

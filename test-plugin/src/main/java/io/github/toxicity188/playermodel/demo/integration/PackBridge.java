@@ -165,6 +165,7 @@ final class PackBridge {
             PlayerTag.verify(renderer);
             models.put(rig.name(), renderer);
         }
+        if (models.putIfAbsent("pm_steve", PlayerTag.steve()) != null) throw new IOException("Reserved rig pm_steve");
         var entries = new HashMap<String, byte[]>();
         result.packResult().stream().forEach(entry -> entries.put(entry.path().path(), entry.bytes()));
         var output = new ByteArrayOutputStream();

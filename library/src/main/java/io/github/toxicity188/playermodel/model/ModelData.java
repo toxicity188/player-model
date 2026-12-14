@@ -23,6 +23,7 @@ import java.util.Objects;
  * hold additional layer dyes. Unused dye and trim colors default to white.
  * Skin colors list base pixels before overlays. Overlay indices start at zero in
  * either floats (0, 1 or 2) or flags, independently of the base pixel count.
+ * A cape has only 372 RGB colors in north, south, east, west, up, down order.
  *
  * @param itemModel item definition identifier
  * @param strings equipment asset, optional trim pattern and optional texture variant

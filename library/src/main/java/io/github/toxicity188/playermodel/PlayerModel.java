@@ -130,6 +130,20 @@ public final class PlayerModel {
     }
 
     /**
+     * Encodes a BetterModel cape at its top edge for the FIXED display transform.
+     * The 10 by 16 by 1 pixel surface uses RGB even for transparent pixels.
+     * The caller controls visibility, animation and the chestplate offset.
+     *
+     * @param image 64x32 or 64x64 cape, read synchronously and never retained
+     * @return independent immutable item data with 372 colors
+     * @throws IllegalArgumentException for unsupported dimensions
+     * @since 1.1.0
+     */
+    public @NotNull ModelData cape(@NotNull BufferedImage image) {
+        return skins.cape(image);
+    }
+
+    /**
      * Resolves equipment without parsing assets.
      *
      * @param data logical selection

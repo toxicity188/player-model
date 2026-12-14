@@ -17,6 +17,7 @@ import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinPreset.Face;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ public final class Skins {
     private static final List<Float> ALPHA = List.of(0f, 1f, 2f);
     private final EnumMap<PlayerLimb, Part> classic = new EnumMap<>(PlayerLimb.class);
     private final EnumMap<PlayerLimb, Part> slim = new EnumMap<>(PlayerLimb.class);
+    private final Part cape;
     private final boolean binary;
 
     public Skins(Pack pack, boolean binary) {
@@ -52,6 +54,7 @@ public final class Skins {
             classic.put(limb, normal);
             slim.put(limb, narrow.equals(preset) ? normal : compile(cache, limb, "SLIM_" + limb, narrow));
         }
+        cape = compile(cache, null, "cape", SkinPreset.CAPE);
     }
 
     private static String pixel(Pack pack, int argb) {
@@ -121,17 +124,17 @@ public final class Skins {
         }
     }
 
-    private Part compile(Models cache, PlayerLimb limb, String name, SkinPreset preset) {
+    private Part compile(Models cache, @Nullable PlayerLimb limb, String name, SkinPreset preset) {
         var pack = cache.pack;
         boolean head = limb == PlayerLimb.HEAD;
-        boolean torso = limb.layer() == SkinLayer.JACKET;
+        boolean torso = limb != null && limb.layer() == SkinLayer.JACKET;
         int width = preset.width();
         int height = preset.height();
         int depth = preset.depth();
         var models = new JsonArray();
         var pixels = new ArrayList<Integer>();
         int base = 0;
-        for (int layer = 0; layer < 2; layer++) {
+        for (int layer = 0; layer < (preset.overlay() == null ? 1 : 2); layer++) {
             double inflate = layer == 0 ? 0 : head ? 0.5 : 0.25;
             double x = width * 0.9375 / 2 + inflate;
             double y = height * 0.9375 / 2 + inflate;
@@ -160,7 +163,7 @@ public final class Skins {
                             default -> 8 + x - (u + 1) * dx;
                         };
                         double bottom = cap ? top - (face == Face.UP ? 0 : 2 * y) : top - (v + 1) * dy;
-                        double near = switch (face) {
+                        double near = (limb == null ? z : 0) + switch (face) {
                             case NORTH -> 8 - z;
                             case SOUTH -> 8 + z;
                             case EAST -> 8 + z - (u + 1) * dz;
@@ -215,23 +218,32 @@ public final class Skins {
             mirror(pixels, 40, 32);
         }
         var result = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
-        (type == SkinType.SLIM ? slim : classic).forEach((limb, part) -> {
-            var colors = new Integer[part.pixels.length];
-            int count = colors.length - part.base;
-            var flags = new Boolean[binary ? count : 0];
-            var floats = new Float[binary ? 0 : count];
-            boolean visible = enabled.contains(limb.layer());
-            for (int i = 0; i < part.pixels.length; i++) {
-                int argb = pixels[part.pixels[i]];
-                colors[i] = argb & 0xFFFFFF;
-                if (i < part.base) continue;
-                int alpha = visible ? argb >>> 24 : 0;
-                if (binary) flags[i - part.base] = alpha > 0;
-                else floats[i - part.base] = ALPHA.get(Math.round(alpha / 255f * 2));
-            }
-            result.put(limb, new ModelData(part.key, List.of(), List.of(colors), List.of(floats), List.of(flags)));
-        });
+        (type == SkinType.SLIM ? slim : classic).forEach((limb, part) ->
+            result.put(limb, encode(part, pixels, enabled.contains(limb.layer()))));
         return new CompiledParts(result, Map.of());
+    }
+
+    public ModelData cape(BufferedImage image) {
+        if (image.getWidth() != 64 || image.getHeight() != 32 && image.getHeight() != 64) {
+            throw new IllegalArgumentException("Expected 64x32 or 64x64 cape");
+        }
+        return encode(cape, image.getRGB(0, 0, 64, 17, null, 0, 64), true);
+    }
+
+    private ModelData encode(Part part, int[] pixels, boolean visible) {
+        var colors = new Integer[part.pixels.length];
+        int count = colors.length - part.base;
+        var flags = new Boolean[binary ? count : 0];
+        var floats = new Float[binary ? 0 : count];
+        for (int i = 0; i < part.pixels.length; i++) {
+            int argb = pixels[part.pixels[i]];
+            colors[i] = argb & 0xFFFFFF;
+            if (i < part.base) continue;
+            int alpha = visible ? argb >>> 24 : 0;
+            if (binary) flags[i - part.base] = alpha > 0;
+            else floats[i - part.base] = ALPHA.get(Math.round(alpha / 255f * 2));
+        }
+        return new ModelData(part.key, List.of(), List.of(colors), List.of(floats), List.of(flags));
     }
 
     private static void mirror(int[] pixels, int source, int target) {

@@ -63,6 +63,46 @@ public class PlayerModelTest {
     }
 
     @Test
+    void capeUsesBetterModelRgbFacesAndTopEdgePivot() {
+        var image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < 2048; i++) image.setRGB(i % 64, i / 64, (i % 3 * 127 << 24) | i);
+        var cape = MODEL.cape(image);
+        assertEquals(cape, PlayerModel.builder().binaryOverlays(true).build().cape(image));
+        var square = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        square.setData(image.getRaster());
+        assertEquals(cape, MODEL.cape(square));
+        image.setRGB(12, 1, 0);
+        assertNotEquals(cape, MODEL.cape(image));
+        assertTrue(cape.floats().isEmpty() && cape.flags().isEmpty() && cape.strings().isEmpty());
+        assertEquals(372, cape.colors().size());
+        int index = 0;
+        for (var face : new int[][] {{12, 1, 10, 16}, {1, 1, 10, 16}, {11, 1, 1, 16},
+            {0, 1, 1, 16}, {1, 0, 10, 1}, {11, 0, 10, 1}}) {
+            for (int x = 0; x < face[2]; x++) {
+                for (int y = 0; y < face[3]; y++) {
+                    assertEquals(face[0] + x + 64 * (face[1] + y), cape.colors().get(index++));
+                }
+            }
+        }
+        var elements = MODEL.resources().stream().filter(file -> file.path().contains("/models/"))
+            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements"))
+            .filter(array -> array != null && array.size() == 372).findFirst().orElseThrow();
+        var faces = List.of("north", "south", "east", "west", "up", "down");
+        int pixel = 0;
+        for (int face = 0; face < faces.size(); face++) {
+            int count = face < 2 ? 160 : face < 4 ? 16 : 10;
+            for (int i = 0; i < count; i++) {
+                var sides = elements.get(pixel).getAsJsonObject().getAsJsonObject("faces");
+                assertEquals(pixel, sides.getAsJsonObject(faces.get(face)).get("tintindex").getAsInt());
+                pixel++;
+            }
+        }
+        assertEquals("[11.75,7.0625,8.0]", elements.get(0).getAsJsonObject().get("from").toString());
+        assertEquals("[4.25,-7.0,8.9375]", elements.get(371).getAsJsonObject().get("to").toString());
+        assertThrows(IllegalArgumentException.class, () -> MODEL.cape(new BufferedImage(64, 16, 2)));
+    }
+
+    @Test
     void skinModelsAreWrittenOncePerPack() {
         for (boolean binary : List.of(false, true)) {
             var paths = new HashSet<String>();
@@ -76,7 +116,7 @@ public class PlayerModelTest {
                 .filter(file -> file.path().contains("/models/"))
                 .map(file -> Inputs.json(file.bytes()))
                 .toList();
-            assertEquals(788, models.stream().filter(json -> json.has("elements")).count());
+            assertEquals(789, models.stream().filter(json -> json.has("elements")).count());
             assertEquals(binary ? 0 : 780, models.stream().filter(json -> json.has("parent")).count());
             assertTrue(models.stream().allMatch(json -> json.has("textures")));
             var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
@@ -262,7 +302,15 @@ public class PlayerModelTest {
     public static String flatFingerprint(PlayerModel model) throws NoSuchAlgorithmException {
         var files = new TreeMap<String, PackResource>();
         var names = new HashMap<ResourceKey, String>();
+        // The legacy pack predates the independent cape. Exclude exactly its item and referenced geometry.
+        var cape = model.cape(new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB)).itemModel();
+        var pathToCape = "assets/" + cape.namespace() + "/items/" + cape.path() + ".json";
+        var item = model.resources().stream().filter(file -> file.path().equals(pathToCape)).findFirst().orElseThrow();
+        var references = new HashSet<ResourceKey>();
+        visit(Inputs.json(item.bytes()).get("model"), ref -> references.add(ResourceKey.parse(ref.get("model").getAsString())));
+        assertEquals(1, references.size());
         resolved(model).forEach((key, json) -> {
+            if (references.contains(key)) return;
             var data = json.toString().getBytes(StandardCharsets.UTF_8);
             var path = "item/player/" + Pack.digest("SHA-256", data);
             var file = "assets/" + key.namespace() + "/models/" + path + ".json";
@@ -270,7 +318,7 @@ public class PlayerModelTest {
             assertNull(files.put(file, new PackResource(file, data)), file);
         });
         for (var file : model.resources()) {
-            if (file.path().contains("/models/")) continue;
+            if (file.path().contains("/models/") || file.path().equals(pathToCape)) continue;
             if (file.path().contains("/items/")) {
                 var json = Inputs.json(file.bytes());
                 visit(json.get("model"), ref -> {

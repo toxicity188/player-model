@@ -56,7 +56,7 @@ async function step(input) {
 
 async function integration(events) {
     const command = async (args, expected) => {
-        const result = await call("mc_command", { command: "pmtest " + args, ticks: args === "reload" ? 60 : 12 });
+        const result = await call("mc_command", { command: "pmtest " + args, ticks: args === "reload" ? 60 : 24 });
         const text = result.output.map(line => line.text).join("\n");
         if (expected) assert.ok(text.includes(expected), args + " returned " + text);
         return text;
@@ -110,6 +110,74 @@ async function integration(events) {
     assert.deepEqual(await ids(), []);
     console.log("Same 62 display UUIDs across edits, zero after remove");
 
+    await step("diamond_stride");
+    await wait(5200);
+    const probe = (await events()).match(/Gallery diamond_stride moved 12 max error (\S+)/);
+    assert.ok(probe && Number(probe[1]) < 0.0001, "Overlapping layer transforms");
+    assert.ok((await events()).includes("Gallery tracker diamond_stride pairs 12"));
+    console.log(probe[0]);
+    await step("shot=pm-overlap");
+    await step("cape_reference");
+    const capture = async (view, name) => {
+        await step("camera " + view);
+        await wait(650);
+        await step("shot=" + name);
+    };
+    await wait(1700);
+    for (const view of ["back", "front", "side"]) await capture(view, "legacy-" + view);
+    await step("clear");
+    await step("camera preview");
+    await command("spawn pm_steve", "skin=classic");
+    const steve = await ids();
+    assert.equal(steve.length, 68);
+    await command("cape file:sample", "cape=file:sample");
+    for (const view of ["back", "front", "side"]) await capture(view, "cape-" + view);
+    await command("equip chest diamond", "CHEST minecraft:diamond");
+    await capture("side", "cape-armored");
+    await command("unequip chest", "cape=file:sample");
+    await capture("side", "cape-restored");
+    await command("equip chest diamond", "CHEST minecraft:diamond");
+    await command("animate flutter", "animation=flutter");
+    await wait(350);
+    await step("shot=cape-flutter");
+    await command("stop", "animation=-");
+    await command("unequip chest", "cape=file:sample");
+    await command("skin file:slim slim", "skin=file:slim/SLIM");
+    await command("cape file:missing", "PMTest 오류");
+    await command("info", "cape=file:sample");
+    await command("cape clear", "cape=-");
+    await command("equip legs diamond", "LEGS minecraft:diamond");
+    await command("equip feet gold", "FEET minecraft:gold");
+    await command("head carved_pumpkin", "HEAD minecraft:carved_pumpkin");
+    await capture("front", "pm-pumpkin");
+    await command("head skeleton_skull", "HEAD minecraft:skeleton_skull");
+    await capture("front", "pm-skull");
+    await command("head clear", "skin=file:slim");
+    await command("equip head iron", "HEAD minecraft:iron");
+    await command("equip chest diamond", "CHEST minecraft:diamond");
+    await step("shot=pm-plain");
+    for (const slot of ["head", "chest", "legs", "feet"]) {
+        await command("glint " + slot + " true", "glint=true");
+        await step("shot=pm-glint-" + slot);
+        assert.ok(!(await command("glint " + slot + " false")).includes("glint=true"));
+    }
+    await command("unequip head", "skin=file:slim");
+    await command("equip chest elytra", "CHEST minecraft:elytra");
+    await command("glint chest true", "CHEST minecraft:elytra glint=true");
+    await capture("back", "pm-elytra");
+    await command("unequip chest", "FEET minecraft:gold");
+    await command("animate stride", "animation=stride");
+    await command("equip chest rpg:ranger", "CHEST rpg:ranger");
+    await command("texture chest rpg:dusk", "texture=rpg:dusk");
+    await command("dye chest #247DB8", "dye=#247DB8");
+    await command("trim chest rpg:filigree gold", "trim=rpg:filigree/minecraft:gold");
+    await capture("angle", "pm-combination");
+    await command("reset", "skin=classic");
+    assert.deepEqual(await ids(), steve);
+    await command("remove", "제거 완료");
+    assert.deepEqual(await ids(), []);
+    console.log("All 13 player tags, same 68 display UUIDs, zero after remove");
+
     const root = new URL("../../test-plugin/run/plugins/PlayerModelTest/player-assets/assets/pmprobe/", import.meta.url);
     const equipment = new URL("equipment/", root);
     const nested = new URL("nested/", equipment);
@@ -123,6 +191,10 @@ async function integration(events) {
         await unlink(conflict);
     }
     await mkdir(root); // Fail before touching a pre-existing namespace.
+    const capes = new URL("../../capes/", root);
+    const secondCape = new URL("pmprobe.png", capes);
+    await mkdir(capes, { recursive: true });
+    await writeFile(secondCape, await readFile(new URL("../../test-plugin/src/main/resources/classic.png", import.meta.url)), { flag: "wx" });
     try {
         await mkdir(equipment);
         await mkdir(nested);
@@ -130,14 +202,22 @@ async function integration(events) {
         await reload();
         await command("list", "pmprobe:nested/crest");
         await pack();
-        await command("spawn", "skin=classic");
+        await step("camera preview");
+        await command("spawn pm_steve", "skin=classic");
+        await command("cape file:sample", "cape=file:sample");
+        await command("cape file:pmprobe", "cape=file:pmprobe");
+        await capture("back", "pm-cape-changed");
+        await command("cape clear", "cape=-");
+        await capture("back", "pm-cape-cleared");
+        await step("camera front");
         await command("equip head pmprobe:nested/crest", "HEAD pmprobe:nested/crest");
         await step("shot=pm-external");
         await writeFile(file, "{");
         await command("reload", "PMTest 오류");
         await command("info", "HEAD pmprobe:nested/crest");
-        assert.equal((await ids()).length, 62);
+        assert.equal((await ids()).length, 68);
     } finally {
+        await unlink(secondCape);
         await unlink(file);
         for (const directory of [nested, equipment, root]) await rmdir(directory);
         await reload();
@@ -149,6 +229,15 @@ async function integration(events) {
     assert.notEqual(hashes[0], hashes[1]);
     console.log("External and restored SHA-1", hashes);
     await pack();
+    await step("camera preview");
+    await command("spawn pm_steve", "skin=classic");
+    await command("cape file:sample", "cape=file:sample");
+    await command("cape file:pmprobe", "PMTest 오류");
+    await command("equip legs diamond", "LEGS minecraft:diamond");
+    await command("equip feet gold", "FEET minecraft:gold");
+    await capture("back", "pm-reloaded");
+    await command("remove", "제거 완료");
+    assert.deepEqual(await ids(), []);
 }
 
 async function gallery(mode) {

@@ -11,8 +11,10 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.Strictness;
 import io.github.toxicity188.playermodel.PlayerModel;
+import io.github.toxicity188.playermodel.demo.GalleryPlugin;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
@@ -30,12 +32,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.IntStream;
 
 record PlayerAssets(
     PlayerModel model,
-    CompiledParts initialSkin,
+    Map<String, BufferedImage> skins,
+    Map<String, ModelData> capes,
     Path client,
     List<ModelAsset> rigs
 ) {
@@ -94,6 +98,14 @@ record PlayerAssets(
         if (Files.isDirectory(root.resolve(overrides))) {
             vanilla.extract().forEach((path, resource) -> files.put(path, resource.bytes()));
         }
+        var skins = new HashMap<String, BufferedImage>();
+        var capes = new HashMap<String, BufferedImage>();
+        for (var type : List.of("classic", "slim")) {
+            try (var input = Objects.requireNonNull(PlayerAssets.class.getResourceAsStream("/" + type + ".png"))) {
+                skins.put("file:" + type, ImageIO.read(input));
+            }
+        }
+        capes.put("file:sample", GalleryPlugin.sampleCape());
         var rigs = new ArrayList<ModelAsset>();
         try (var paths = Files.walk(root, 64)) {
             for (var file : paths.sorted().toList()) {
@@ -101,6 +113,14 @@ record PlayerAssets(
                 if (!Files.isRegularFile(file)) continue;
                 var relative = root.relativize(file);
                 var name = file.getFileName().toString();
+                if (relative.getNameCount() == 2 && (relative.startsWith("skins") || relative.startsWith("capes"))
+                    && name.matches("[a-z0-9_-]+\\.png")) {
+                    var images = relative.startsWith("skins") ? skins : capes;
+                    var key = "file:" + name.substring(0, name.length() - 4);
+                    var image = png(read(root, file), 64, 64, name);
+                    if (image.getHeight() != 32 && image.getHeight() != 64) throw new IOException("Invalid height " + file);
+                    if (images.putIfAbsent(key, image) != null) throw new IOException("Reserved image " + file);
+                }
                 if (relative.startsWith(overrides)) {
                     files.put(relative.subpath(2, relative.getNameCount()).toString().replace('\\', '/'), read(root, file));
                     continue;
@@ -129,9 +149,15 @@ record PlayerAssets(
         }
         if (rigs.isEmpty()) throw new IOException("No player rigs in " + root.resolve("models"));
         var model = builder.vanillaAssets(files.isEmpty() ? vanilla : VanillaAssets.of(version, files)).build();
-        try (var input = Objects.requireNonNull(PlayerAssets.class.getResourceAsStream("/classic.png"))) {
-            return new PlayerAssets(model, model.skin(ImageIO.read(input), SkinType.CLASSIC), jar, List.copyOf(rigs));
-        }
+        var encoded = new HashMap<String, ModelData>();
+        capes.forEach((name, image) -> encoded.put(name, model.cape(image)));
+        return new PlayerAssets(model, Map.copyOf(skins), Map.copyOf(encoded), jar, List.copyOf(rigs));
+    }
+
+    CompiledParts skin(String name, SkinType type) {
+        var image = skins.get(name);
+        if (image == null) throw new IllegalArgumentException("Unknown skin " + name);
+        return model.skin(image, type);
     }
 
     private static void bind(Path root, PlayerModel.Builder builder, ResourceKey asset, Binding entry) throws IOException {

@@ -15,7 +15,6 @@ import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.ModelData;
-import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.model.Wing;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
@@ -146,6 +145,14 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                     skinBytes.writeTo(exchange.getResponseBody());
                 }
             });
+            var capeBytes = new ByteArrayOutputStream();
+            ImageIO.write(sampleCape(), "png", capeBytes);
+            host.createContext("/cape.png", exchange -> {
+                try (exchange) {
+                    exchange.sendResponseHeaders(200, capeBytes.size());
+                    capeBytes.writeTo(exchange.getResponseBody());
+                }
+            });
             host.start();
             getServer().getPluginManager().registerEvents(this, this);
             registerCommand("playermodeltest", (source, args) -> command(source.getSender(), args));
@@ -167,6 +174,20 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         try (var input = Objects.requireNonNull(getResource(path), path)) {
             return input.readAllBytes();
         }
+    }
+
+    /** Creates an asymmetric RGB fixture shared with the legacy renderer. */
+    public static BufferedImage sampleCape() {
+        var image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 17; y++) {
+            for (int x = 0; x < 22; x++) {
+                int rgb = x < 11 ? 0x176C98 : 0x9B2042;
+                if (x % 11 == 1 || y == 16 || y == 1) rgb = 0xFFD754;
+                if (x % 11 == 3 && y < 9 || y == 8 && x % 11 < 7) rgb = 0xF4F4ED;
+                image.setRGB(x, y, 0xFF000000 | rgb);
+            }
+        }
+        return image;
     }
 
     private static BufferedImage playerSkin(ZipFile jar, String name) throws IOException {
@@ -275,6 +296,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             "overlays",
             "skins",
             "reference",
+            "cape_reference",
+            "diamond_stride",
             "vanilla",
             "elytra",
             "classic",
@@ -354,16 +377,15 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 player.sendMessage("BetterModel unavailable");
                 return;
             }
-            var asset = ResourceKey.of("rpg", action.substring(0, action.indexOf('_')));
-            var equipment = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
+            var asset = action.equals("diamond_stride") ? ResourceKey.parse("diamond")
+                : ResourceKey.of("rpg", action.substring(0, action.indexOf('_')));
+            var equipment = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
             for (var slot : EquipmentSlot.values()) {
-                var data = EquipmentData.builder().asset(asset).slot(slot).build();
-                model.equipment(data).parts().forEach((limb, part) -> {
-                    if (equipment.put(limb, part) != null) throw new IllegalStateException("Duplicate limb " + limb);
-                });
+                equipment.put(slot, model.equipment(EquipmentData.of(asset, slot)));
             }
             closeReference = Reference.animate(player, base, action, steve, equipment, getLogger());
-            getLogger().info("Gallery tracker " + current + " pairs " + equipment.size());
+            int pairs = equipment.values().stream().mapToInt(parts -> parts.parts().size()).sum();
+            getLogger().info("Gallery tracker " + current + " pairs " + pairs);
             return;
         } else {
             for (int i = 0; i < scenes.size(); i++) {
@@ -378,6 +400,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         boolean wide = current.startsWith("materials") || current.equals("wings")
             || current.endsWith("_slots") || current.equals("skins");
         double distance = wide ? 2.65 : 2.12;
+        if (view.equals("preview")) distance = 2.5;
         if (view.equals("close")) distance = 1.65;
         int yaw = switch (view) {
             case "back" -> 0;
@@ -450,8 +473,10 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             }));
             return;
         }
-        if (scene.equals("bettermodel")) {
-            if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) closeReference = Reference.show(player, base);
+        if (scene.equals("bettermodel") || scene.equals("cape_reference")) {
+            if (Bukkit.getPluginManager().isPluginEnabled("BetterModel")) {
+                closeReference = Reference.show(player, base, scene.equals("cape_reference"));
+            }
             else player.sendMessage("BetterModel unavailable");
             return;
         }

@@ -7,15 +7,18 @@
 
 package io.github.toxicity188.playermodel.demo;
 
+import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
+import kr.toxicity.model.api.armor.PlayerArmor;
 import kr.toxicity.model.api.bone.BoneItemMapper;
 import kr.toxicity.model.api.bone.BoneName;
 import kr.toxicity.model.api.bone.BonePosition;
+import kr.toxicity.model.api.bone.BoneRenderContext;
 import kr.toxicity.model.api.bone.BoneTag;
 import kr.toxicity.model.api.bone.RenderedBone;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
@@ -25,12 +28,14 @@ import kr.toxicity.model.api.data.ModelImporter;
 import kr.toxicity.model.api.data.blueprint.BlueprintElement;
 import kr.toxicity.model.api.data.renderer.ModelRenderer;
 import kr.toxicity.model.api.data.renderer.RendererGroup;
+import kr.toxicity.model.api.platform.PlatformItemTransform;
 import kr.toxicity.model.api.profile.ModelProfile;
 import kr.toxicity.model.api.profile.ModelProfileInfo;
 import kr.toxicity.model.api.profile.ModelProfileSkin;
 import kr.toxicity.model.api.util.TransformedItemStack;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 import org.joml.Vector3f;
 
 import java.net.URI;
@@ -53,7 +58,7 @@ final class Reference {
         Location location,
         String scene,
         CompiledParts skin,
-        Map<PlayerLimb, ModelData> equipment,
+        Map<EquipmentSlot, CompiledParts> equipment,
         Logger logger
     ) {
         var steve = BetterModel.limb("steve").orElseThrow();
@@ -79,8 +84,10 @@ final class Reference {
                 var name = Objects.requireNonNull(bindings.get(limb), limb.name());
                 var bone = Objects.requireNonNull(tracker.bone(name));
                 var body = Objects.requireNonNull(tracker.bone(BoneName.of("skin_" + limb.tag())));
-                var layer = Objects.requireNonNull(tracker.bone(BoneName.of("equipment_" + limb.tag())));
-                checks.put(limb, new Joint(bone, body, layer));
+                var layers = equipment.entrySet().stream().filter(entry -> entry.getValue().part(limb) != null)
+                    .map(entry -> Objects.requireNonNull(tracker.bone(BoneName.of(entry.getKey() + "_" + limb.tag()))))
+                    .toList();
+                checks.put(limb, new Joint(bone, body, layers));
             }
             var modifier = AnimationModifier.builder().type(AnimationIterator.Type.LOOP).speed(roll ? 0.16F : 1F).build();
             if (!tracker.animate(animation, modifier)) throw new IllegalStateException("Missing animation " + animation);
@@ -104,7 +111,7 @@ final class Reference {
     private static SequencedMap<BoneName, RendererGroup> bind(
         SequencedMap<BoneName, RendererGroup> source,
         CompiledParts skin,
-        Map<PlayerLimb, ModelData> equipment,
+        Map<EquipmentSlot, CompiledParts> equipment,
         Map<PlayerLimb, BoneName> bindings
     ) {
         var result = new LinkedHashMap<BoneName, RendererGroup>();
@@ -119,9 +126,13 @@ final class Reference {
                 }
                 if (bindings.put(limb, name) != null) throw new IllegalStateException("Duplicate steve tag " + limb.tag());
                 var body = layer("skin_" + limb.tag(), pivot, Objects.requireNonNull(skin.part(limb), limb.name()));
-                var armor = layer("equipment_" + limb.tag(), pivot, Objects.requireNonNull(equipment.get(limb), limb.name()));
                 children.put(body.name(), body);
-                children.put(armor.name(), armor);
+                equipment.forEach((slot, parts) -> {
+                    var data = parts.part(limb);
+                    if (data == null) return;
+                    var armor = layer(slot + "_" + limb.tag(), pivot, data);
+                    children.put(armor.name(), armor);
+                });
             }
             result.put(name, new RendererGroup(
                 parent,
@@ -138,7 +149,7 @@ final class Reference {
         return result;
     }
 
-    private record Joint(RenderedBone pivot, RenderedBone skin, RenderedBone armor) {}
+    private record Joint(RenderedBone pivot, RenderedBone skin, List<RenderedBone> layers) {}
 
     private static final class MotionCheck {
         private final Map<PlayerLimb, Vector3f> first = new EnumMap<>(PlayerLimb.class);
@@ -157,21 +168,44 @@ final class Reference {
                 var rotation = joint.pivot.worldRotation();
                 if (first.computeIfAbsent(limb, ignored -> rotation).distance(rotation) > 0.01F) moved.add(limb);
                 for (var probe : probes) {
-                    var distance = joint.skin.worldPosition(probe).distance(joint.armor.worldPosition(probe));
-                    error = Math.max(error, distance);
+                    var position = joint.skin.worldPosition(probe);
+                    for (var layer : joint.layers) {
+                        error = Math.max(error, position.distance(layer.worldPosition(probe)));
+                    }
                 }
             });
             if (ticks == 90) logger.info("Gallery " + scene + " moved " + moved.size() + " max error " + error);
         }
     }
 
-    static Runnable show(Player player, Location location) {
+    static Runnable show(Player player, Location location, boolean cape) {
         var profile = ModelProfile.of(
-            new ModelProfileInfo(UUID.fromString("b0539d66-85e4-457c-a16e-480166cd3a15"), "Gallery"),
-            new ModelProfileSkin(URI.create("http://127.0.0.1:25585/skin.png"), null, false, "")
+            new ModelProfileInfo(UUID.fromString(cape ? "b0539d66-85e4-457c-a16e-480166cd3a16" : "b0539d66-85e4-457c-a16e-480166cd3a15"), "Gallery"),
+            new ModelProfileSkin(
+                URI.create("http://127.0.0.1:25585/skin.png"),
+                cape ? URI.create("http://127.0.0.1:25585/cape.png") : null,
+                false,
+                ""
+            )
         );
         var tracker = BetterModel.limb("steve").orElseThrow().create(BukkitAdapter.adapt(location), profile);
         try {
+            if (cape) {
+                // ProfiledDummy loads SkinData but does not implement Profiled. Bypass only the visibility gate.
+                var bone = Objects.requireNonNull(tracker.bone(BoneName.of("cape_cape")));
+                bone.setItemMapper(new BoneItemMapper() {
+                    @Override
+                    public @NotNull PlatformItemTransform transform() {
+                        return PlatformItemTransform.FIXED;
+                    }
+
+                    @Override
+                    public @NotNull TransformedItemStack apply(@NotNull BoneRenderContext context, @NotNull TransformedItemStack previous) {
+                        return Objects.requireNonNullElseGet(context.skin().cape(PlayerArmor.EMPTY), TransformedItemStack::empty);
+                    }
+                });
+                bone.updateItem(ignored -> true);
+            }
             tracker.spawn(BukkitAdapter.adapt(player));
             return tracker::close;
         } catch (RuntimeException | Error failure) {

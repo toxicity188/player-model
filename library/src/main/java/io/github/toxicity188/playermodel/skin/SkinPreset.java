@@ -8,8 +8,10 @@
 package io.github.toxicity188.playermodel.skin;
 
 import io.github.toxicity188.playermodel.model.PlayerLimb;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumMap;
+import java.util.Map;
 
 record SkinPreset(
     int width,
@@ -17,8 +19,10 @@ record SkinPreset(
     int depth,
     int offset,
     UV base,
-    UV overlay
+    @Nullable UV overlay
 ) {
+    static final SkinPreset CAPE = new SkinPreset(10, 16, 1, 0, new UV(0, 0), null);
+
     // DynamicUV face order determines the custom model data indices.
     enum Face {
         NORTH,
@@ -54,7 +58,18 @@ record SkinPreset(
     }
 
     EnumMap<Face, UV> faces(boolean outer) {
-        var origin = outer ? overlay : base;
+        var outerOrigin = overlay;
+        if (outerOrigin == null) {
+            return new EnumMap<>(Map.of(
+                Face.NORTH, new UV(12, 1),
+                Face.SOUTH, new UV(1, 1),
+                Face.EAST, new UV(11, 1),
+                Face.WEST, new UV(0, 1),
+                Face.UP, new UV(1, 0),
+                Face.DOWN, new UV(11, 0)
+            ));
+        }
+        var origin = outer ? outerOrigin : base;
         int u = origin.u + depth;
         int v = origin.v + depth + offset;
         var faces = new EnumMap<Face, UV>(Face.class);

@@ -11,15 +11,18 @@ import com.sun.net.httpserver.HttpServer;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.demo.GalleryPlugin;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.skin.SkinType;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
@@ -38,6 +41,9 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
         "spawn [model]",
         "remove",
         "skin <player>",
+        "skin file:<name> [classic|slim]",
+        "cape <player|file:name|clear>",
+        "head <item|hand|clear>",
         "equip <slot> <asset>",
         "unequip <slot>",
         "texture <slot> <texture|clear>",
@@ -84,7 +90,8 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
     private void run(Player player, String[] args) {
         var action = args.length == 0 ? "help" : args[0];
         int count = switch (action) {
-            case "skin", "animate", "unequip" -> 2;
+            case "skin" -> args.length == 3 && args[1].startsWith("file:") ? 3 : 2;
+            case "cape", "head", "animate", "unequip" -> 2;
             case "equip", "texture", "dye", "glint" -> 3;
             case "trim" -> args.length > 2 && args[2].equals("clear") ? 3 : 4;
             case "spawn" -> args.length == 1 ? 1 : 2;
@@ -137,11 +144,39 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
                 switch (action) {
                     case "info" -> {}
                     case "reset" -> preview.reset();
-                    case "skin", "sync" -> {
+                    case "head" -> {
+                        if (args[1].equals("clear")) preview.unequip(EquipmentSlot.HEAD);
+                        else if (args[1].equals("hand")) {
+                            var item = player.getInventory().getItemInMainHand();
+                            if (item.isEmpty()) throw new IllegalArgumentException("Empty hand");
+                            preview.head(item.clone());
+                        } else {
+                            var type = Material.matchMaterial(args[1]);
+                            if (type == null || !type.isItem() || type.isAir()) throw new IllegalArgumentException("Unknown item " + args[1]);
+                            preview.head(new ItemStack(type));
+                        }
+                    }
+                    case "skin", "cape", "sync" -> {
+                        var assets = snapshot.assets();
+                        if (action.equals("cape") && args[1].equals("clear")) {
+                            preview.cape("-", null);
+                            break;
+                        }
+                        if (args.length > 1 && args[1].startsWith("file:")) {
+                            if (action.equals("cape")) {
+                                var cape = assets.capes().get(args[1]);
+                                if (cape == null) throw new IllegalArgumentException("Unknown cape " + args[1]);
+                                preview.cape(args[1], cape);
+                            } else {
+                                var type = args.length == 3 ? args[2] : args[1].equals("file:slim") ? "slim" : "classic";
+                                preview.skin(args[1], SkinType.valueOf(type.toUpperCase(Locale.ROOT)));
+                            }
+                            break;
+                        }
                         boolean sync = action.equals("sync");
                         var target = sync ? player : Bukkit.getPlayerExact(args[1]);
                         if (target == null || !player.canSee(target)) throw new IllegalArgumentException("접속 중인 플레이어를 지정하세요.");
-                        skin(player, preview, snapshot.assets(), PlayerState.capture(target, sync), sync);
+                        skin(player, preview, assets, PlayerState.capture(target, sync), action);
                         return;
                     }
                     case "animate" -> preview.animate(args[1]);
@@ -193,7 +228,14 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
         if (args.length == 2) {
             return switch (args[0]) {
                 case "spawn" -> snapshot.models().keySet().stream();
-                case "skin" -> Bukkit.getOnlinePlayers().stream().filter(player::canSee).map(Player::getName);
+                case "skin", "cape" -> {
+                    var assets = snapshot.assets();
+                    var files = args[0].equals("skin") ? assets.skins().keySet().stream()
+                        : Stream.concat(Stream.of("clear"), assets.capes().keySet().stream());
+                    yield Stream.concat(files, Bukkit.getOnlinePlayers().stream().filter(player::canSee).map(Player::getName));
+                }
+                case "head" -> Stream.concat(Stream.of("clear", "hand"), Arrays.stream(Material.values())
+                    .filter(type -> !type.isLegacy() && type.isItem() && !type.isAir()).map(type -> type.getKey().asString()));
                 case "animate" -> preview(player).animations().stream();
                 case "equip", "unequip", "texture", "trim", "dye", "glint" ->
                     Arrays.stream(EquipmentSlot.values()).map(slot -> slot.name().toLowerCase(Locale.ROOT));
@@ -201,6 +243,7 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
             };
         }
         var model = snapshot.assets().model();
+        if (args.length == 3 && args[0].equals("skin") && args[1].startsWith("file:")) return Stream.of("classic", "slim");
         var slot = slot(args[1]);
         if (args.length == 4 && args[0].equals("trim") && !args[2].equals("clear")) {
             return model.trimPalettes().keySet().stream().map(Object::toString);
@@ -219,15 +262,18 @@ public final class Integration implements BasicCommand, Listener, AutoCloseable 
         };
     }
 
-    private void skin(Player player, Preview preview, PlayerAssets assets, PlayerState source, boolean sync) {
+    private void skin(Player player, Preview preview, PlayerAssets assets, PlayerState source, String action) {
+        boolean sync = action.equals("sync");
         int request = preview.requestSkin();
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                var parts = source.encode(assets);
+                var parts = action.equals("cape") ? null : source.encode(assets);
+                var cape = action.equals("skin") ? null : source.encodeCape(assets);
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (!preview.current(request)) return;
                     try {
-                        preview.sync(source, parts, sync);
+                        if (parts != null) preview.sync(source, parts, sync);
+                        if (parts == null || sync && preview.supportsCape()) preview.cape(source.name(), cape);
                         player.sendMessage(preview.info());
                     } catch (Exception e) {
                         error(player, e);

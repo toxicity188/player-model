@@ -11,7 +11,9 @@ import io.github.toxicity188.playermodel.demo.integration.PlayerState.Worn;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinType;
 import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
@@ -20,6 +22,8 @@ import kr.toxicity.model.api.tracker.DummyTracker;
 import kr.toxicity.model.api.tracker.TrackerUpdateAction;
 import org.bukkit.GameMode;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -34,6 +38,9 @@ final class Preview {
     private final Set<EquipmentSlot> editedSinceRequest = EnumSet.noneOf(EquipmentSlot.class);
     private String animation;
     private String skin;
+    private String capeName = "-";
+    private ModelData cape;
+    private ItemStack head;
     private int revision;
 
     Preview(Player player, ModelRenderer renderer, PlayerAssets assets) {
@@ -76,8 +83,40 @@ final class Preview {
         stop();
         revision++;
         skin = "classic";
-        PlayerTag.replace(tracker, null, assets.initialSkin(), false);
+        PlayerTag.replace(tracker, null, assets.skin("file:classic", SkinType.CLASSIC), false);
+        if (cape != null) cape("-", null);
         for (var slot : EquipmentSlot.values()) unequip(slot);
+    }
+
+    void skin(String name, SkinType type) {
+        var parts = assets.skin(name, type);
+        revision++;
+        PlayerTag.replace(tracker, null, parts, false);
+        skin = name + "/" + type;
+    }
+
+    boolean supportsCape() {
+        return tracker.name().equals("pm_steve");
+    }
+
+    private void requireSteve() {
+        if (!supportsCape()) throw new IllegalArgumentException("/pmtest spawn pm_steve");
+    }
+
+    void cape(String name, @Nullable ModelData data) {
+        requireSteve();
+        revision++;
+        capeName = data == null ? "-" : name;
+        cape = data;
+        PlayerTag.cape(tracker, data, equipment.containsKey(EquipmentSlot.CHEST));
+    }
+
+    void head(ItemStack item) {
+        requireSteve();
+        equipment.remove(EquipmentSlot.HEAD);
+        editedSinceRequest.add(EquipmentSlot.HEAD);
+        head = item;
+        PlayerTag.head(tracker, item);
     }
 
     int requestSkin() {
@@ -91,6 +130,7 @@ final class Preview {
 
     void sync(PlayerState source, CompiledParts parts, boolean sync) {
         if (sync) {
+            if (source.head() != null && !editedSinceRequest.contains(EquipmentSlot.HEAD)) requireSteve();
             var selected = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
             source.equipment().forEach((slot, worn) -> {
                 if (!editedSinceRequest.contains(slot)) selected.put(slot, assets.model().equipment(worn.data()));
@@ -98,7 +138,8 @@ final class Preview {
             for (var slot : EquipmentSlot.values()) {
                 if (editedSinceRequest.contains(slot)) continue;
                 var worn = source.equipment().get(slot);
-                if (worn == null) unequip(slot);
+                if (slot == EquipmentSlot.HEAD && source.head() != null) head(source.head());
+                else if (worn == null) unequip(slot);
                 else apply(worn, selected.get(slot));
             }
         }
@@ -108,7 +149,10 @@ final class Preview {
 
     void unequip(EquipmentSlot slot) {
         editedSinceRequest.add(slot);
-        if (equipment.remove(slot) != null) PlayerTag.replace(tracker, slot, CompiledParts.EMPTY, false);
+        if (equipment.remove(slot) == null && (slot != EquipmentSlot.HEAD || head == null)) return;
+        if (slot == EquipmentSlot.HEAD) head = null;
+        PlayerTag.replace(tracker, slot, CompiledParts.EMPTY, false);
+        if (slot == EquipmentSlot.CHEST && cape != null) PlayerTag.cape(tracker, cape, false);
     }
 
     Worn worn(EquipmentSlot slot) {
@@ -122,6 +166,13 @@ final class Preview {
         if (args[0].equals("equip")) {
             var data = EquipmentData.of(ResourceKey.parse(value), slot);
             apply(new Worn(data, false), assets.model().equipment(data));
+            return;
+        }
+        if (slot == EquipmentSlot.HEAD && head != null && args[0].equals("glint")) {
+            boolean glint = glint(value);
+            head.editMeta(meta -> meta.setEnchantmentGlintOverride(glint));
+            PlayerTag.head(tracker, head);
+            editedSinceRequest.add(slot);
             return;
         }
         var worn = worn(slot);
@@ -142,14 +193,16 @@ final class Preview {
                 if (!clear && !value.matches("#?[a-fA-F0-9]{6}")) throw new IllegalArgumentException("색상은 #RRGGBB 또는 clear");
                 color = clear ? null : Integer.parseInt(value.replace("#", ""), 16);
             }
-            case "glint" -> glint = switch (value) {
-                case "true" -> true;
-                case "false" -> false;
-                default -> throw new IllegalArgumentException("glint 값은 true 또는 false");
-            };
+            case "glint" -> glint = glint(value);
         }
         var next = new EquipmentData(slot, data.asset(), color, pattern, material, texture);
         apply(new Worn(next, glint), assets.model().equipment(next));
+    }
+
+    private static boolean glint(String value) {
+        if (value.equals("true")) return true;
+        if (value.equals("false")) return false;
+        throw new IllegalArgumentException("glint 값은 true 또는 false");
     }
 
     private void apply(Worn worn, CompiledParts parts) {
@@ -157,11 +210,15 @@ final class Preview {
         PlayerTag.replace(tracker, slot, parts, worn.glint());
         editedSinceRequest.add(slot);
         equipment.put(slot, worn);
+        if (slot == EquipmentSlot.HEAD) head = null;
+        if (slot == EquipmentSlot.CHEST && cape != null) PlayerTag.cape(tracker, cape, true);
     }
 
     String info() {
         var result = new StringBuilder(tracker.name()).append(" #").append(Integer.toHexString(System.identityHashCode(tracker)))
             .append(" skin=").append(skin).append(" animation=").append(animation == null ? "-" : animation);
+        result.append(" cape=").append(capeName);
+        if (head != null) result.append("\nHEAD ").append(head.getType().getKey()).append(" glint=").append(PlayerState.glint(head));
         equipment.forEach((slot, worn) -> {
             var data = worn.data();
             result.append("\n").append(slot).append(" ").append(data.asset()).append(" glint=").append(worn.glint());

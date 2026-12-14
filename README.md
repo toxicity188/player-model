@@ -218,6 +218,12 @@ var reset = selection.clearTexture().clearColor().clearTrim().build();
 * Register a palette once for all equipment or use palettes from `vanillaAssets`. A missing selection uses the default texture. Unknown explicit variants, patterns and palettes throw. New images require a matching pack build. Changing the selected variant, dye, pattern or palette does not.
 * CMD strings use asset at 0, trim pattern at 1 and texture variant at 2. Without a variant the original one- or two-string layout stays intact. A variant without trim uses an empty string at 1. The five-argument `EquipmentData` constructor remains available. Record patterns and code inspecting record components must account for the sixth component, `texture`.
 
+### Cape
+
+Use `ModelData cape = model.cape(image);` with a 64×32 or 64×64 image. The separate FIXED item has 372 RGB colors in north, south, east, west, up, down order. Alpha is ignored, including zero alpha, as in BetterModel's RGB preset. Strings, flags and floats are empty. Neither binary overlays nor skin toggles affect it. The pack gains one item definition and one model. Regenerate the pack before using this API.
+
+Attach the top edge at the original `cape_cape` pivot (0, 22.75, 2) in Blockbench units. Dimensions are 10×16×1 scaled by 0.9375. Apply a local Z offset of −1/16 block in BetterModel coordinates when wearing a chestplate. The consumer handles visibility, profile downloads, motion and clearing the display. The 12 limbs and the two elytra attachments are unchanged. See [the migration design](docs/bettermodel-migration.md).
+
 ### Migration from DynamicUV and BetterModel
 
 * Replace manual UVModel construction, index shifting and UVModel.write with `skin(image, type[, enabledLayers])`. Provide a 64×64 image or a legacy 64×32 image. Legacy conversion mirrors each four-pixel column group to the opposite limb. Classic arms use four pixels, slim arms three. Head inflation is 0.5 model pixels per side, other overlays 0.25.
@@ -308,6 +314,8 @@ Follow [the MCTest guide](verification/mctest/README.md). The run task uses Pape
 
 `/pmtest pack`을 실행하고 팩을 수락한다. 채팅에 `SUCCESSFULLY_LOADED`가 나타나면 `/pmtest spawn`을 실행한다. 각 플레이어에게 자신의 모델 한 개만 보인다. 앞쪽 2.5블록을 비워 둔다. 같은 모델에서 스킨, 슬롯, 재질, 애니메이션을 바꿀 수 있다. `info`의 `#` 뒤 값은 현재 트래커를 구분하는 진단값이다.
 
+**기존 태그 13개를 비교하려면** `/pmtest spawn pm_steve`를 실행한다. 원본 steve 계층을 복제해 표시용 자식 본을 붙인다. 망토와 네이티브 머리 아이템은 이 리그에서 사용한다. 기존 `pm_player`는 62개 태그를 쓰는 별도 회귀 리그다. 두 리그 모두 `/pmtest animate`로 재생한다. `/bm play`가 생성하는 플레이어 트래커에는 미리보기 아이템이 연결되지 않는다.
+
 | 명령 | 동작과 예시 |
 | --- | --- |
 | `/pmtest help` | 전체 문법을 표시한다. |
@@ -315,21 +323,24 @@ Follow [the MCTest guide](verification/mctest/README.md). The run task uses Pape
 | `/pmtest pack` | 검증된 테스트 팩을 추가한다. 리로드 뒤에 다시 실행한다. |
 | `/pmtest spawn [model]` | 기존 미리보기를 교체한다. 기본값은 `pm_player`다. |
 | `/pmtest skin <player>` | 접속 중인 플레이어의 스킨만 적용한다. 예시로 `/pmtest skin ModelTester`를 사용한다. |
+| `/pmtest skin file:<name> [classic\|slim]` | 로컬 PNG를 선택한다. 기본 파일은 `file:classic`과 `file:slim`이다. 사용자 파일은 팔 너비 생략 시 classic을 쓴다. |
+| `/pmtest cape <player\|file:name\|clear>` | 프로필 또는 로컬 망토를 적용한다. `file:sample`은 비대칭 비교용이다. 망토 없는 프로필과 clear는 망토를 지운다. |
+| `/pmtest head <item\|hand\|clear>` | HEAD 슬롯을 원본 아이템으로 바꾼다. `carved_pumpkin`, `skeleton_skull` 또는 주 손의 아이템 사본을 쓴다. 특수 모델의 glint는 클라이언트에 따라 보이지 않을 수 있다. |
 | `/pmtest equip <slot> <asset>` | 해당 슬롯을 기본 재질로 교체한다. `/pmtest equip chest rpg:arcanist` |
 | `/pmtest unequip <slot>` | 해당 슬롯만 비운다. `/pmtest unequip legs` |
 | `/pmtest texture <slot> <texture\|clear>` | 등록한 재질로 교체하거나 기본값으로 복원한다. `/pmtest texture chest rpg:dusk` |
 | `/pmtest dye <slot> <#RRGGBB\|clear>` | 염색 가능한 영역만 바꾼다. `/pmtest dye chest #FF3761` |
 | `/pmtest trim <slot> <pattern> <palette>` | 트림을 입힌다. `/pmtest trim chest rpg:filigree gold`로 적용하고 `/pmtest trim chest clear`로 지운다. |
 | `/pmtest glint <slot> <true\|false>` | 해당 장비에만 광택을 적용한다. `/pmtest glint chest true` |
-| `/pmtest sync` | 자신의 스킨과 착용 장비 4칸을 한 번 읽는다. 빈 칸은 해제한다. |
-| `/pmtest animate <animation>` | 현재 리그의 애니메이션을 반복한다. 기본 리그에는 `stride`, `salute`, `twist`가 있다. |
+| `/pmtest sync` | 자신의 스킨과 착용 장비 4칸을 한 번 읽는다. pm_steve는 망토도 적용한다. 빈 칸은 해제한다. |
+| `/pmtest animate <animation>` | 현재 리그의 애니메이션을 반복한다. 두 리그의 stride, salute, twist와 pm_steve의 roll, 망토 전용 flutter를 쓸 수 있다. |
 | `/pmtest stop` | 애니메이션을 멈춘다. |
 | `/pmtest info` | 리그, 스킨, 재생 상태, 착용 슬롯별 재질·색상·트림·광택을 표시한다. |
 | `/pmtest reset` | 같은 트래커에 초기 스킨을 적용하고 모든 장비와 애니메이션을 지운다. |
 | `/pmtest remove` | 트래커와 아이템 캐시를 해제한다. 월드 이동과 접속 종료 때도 해제한다. |
 | `/pmtest reload` | 외부 입력을 다시 컴파일하고 BetterModel 전체를 리로드한다. 성공하면 모든 미리보기가 닫힌다. 다시 `pack`, `spawn`을 실행한다. |
 
-슬롯은 `head`, `chest`, `legs`, `feet`다. 네임스페이스를 생략하면 `minecraft`를 사용한다. Tab으로 현재 슬롯에 등록된 장비, 착용한 장비의 텍스처와 패턴, 공용 팔레트 및 현재 모델의 애니메이션을 조회한다. 스킨은 Paper 프로필의 `textures.minecraft.net`에서 비동기로 읽는다. 스킨 URL이 없으면 해당 클라이언트 JAR에서 UUID에 맞는 기본 스킨을 선택한다. `sync`는 Paper의 `EQUIPPABLE.assetId`, 염색, 트림, 광택 재정의와 인챈트를 읽는다. 장비 ID가 없는 머리 아이템이나 미등록 조합은 오류로 알리고 기존 상태를 유지한다.
+슬롯은 `head`, `chest`, `legs`, `feet`다. 네임스페이스를 생략하면 `minecraft`를 사용한다. Tab으로 현재 슬롯에 등록된 장비, 착용한 장비의 텍스처와 패턴, 공용 팔레트 및 현재 모델의 애니메이션을 조회한다. 스킨은 Paper 프로필의 `textures.minecraft.net`에서 비동기로 읽는다. 스킨 URL이 없으면 해당 클라이언트 JAR에서 UUID에 맞는 기본 스킨을 선택한다. `sync`는 Paper의 `EQUIPPABLE.assetId`, 염색, 트림, 광택 재정의와 인챈트를 읽는다. pm_steve는 에셋 ID가 없는 머리 아이템을 원본 스택으로 표시한다. 미등록 장비 조합은 오류로 알리고 기존 상태를 유지한다.
 
 다음 순서로 바닐라와 커스텀 장비를 함께 입힌 뒤 움직이는 동안 재질을 교체할 수 있다.
 
@@ -352,10 +363,36 @@ Follow [the MCTest guide](verification/mctest/README.md). The run task uses Pape
 /pmtest remove
 ```
 
+### 망토와 여러 슬롯 조합
+
+팩을 수락한 뒤 실행한다. 탭으로 리그, PNG, 플레이어, 슬롯, 장비, 해당 장비의 텍스처와 트림, 팔레트, 애니메이션을 선택할 수 있다. 망토와 겉날개가 겹치면 망토를 직접 해제한다.
+
+```text
+/pmtest spawn pm_steve
+/pmtest skin file:slim slim
+/pmtest cape file:sample
+/pmtest head skeleton_skull
+/pmtest equip legs diamond
+/pmtest equip feet gold
+/pmtest glint feet true
+/pmtest equip chest rpg:ranger
+/pmtest texture chest rpg:dusk
+/pmtest dye chest #247DB8
+/pmtest trim chest rpg:filigree gold
+/pmtest animate flutter
+/pmtest unequip chest
+/pmtest stop
+/pmtest cape clear
+/pmtest equip chest elytra
+/pmtest head clear
+/pmtest reset
+```
+
 ### 외부 에셋 추가
 
 경로 기준은 `plugins/PlayerModelTest/player-assets/`다. 이 폴더가 없을 때만 예제 3종과 [테스트 리그](test-plugin/src/main/resources/pm_player.bbmodel)를 복사한다. 신뢰할 수 있는 로컬 파일만 넣는다.
 
+* `skins/blue.png`, `capes/banner.png`처럼 소문자 영숫자, 밑줄, 하이픈으로 이름을 짓는다. 크기는 64×32 또는 64×64다. 기본 파일명은 예약된다. `reload`, `pack`, `spawn pm_steve` 뒤 `/pmtest skin file:blue slim`, `/pmtest cape file:banner`로 적용한다. 같은 팩에서 등록된 파일을 자유롭게 바꿀 수 있다.
 * `assets/guild/equipment/heavy/guard.bbmodel`은 `guild:heavy/guard`로 등록된다. [장비 작성 규칙](#authoring-and-coordinates)을 따른다. BBModel만 추가해도 된다. 예를 들어 [knight.bbmodel](examples/assets/example/equipment/knight.bbmodel)을 이 경로에 복사하고 `reload`, `pack`, `spawn` 후 `/pmtest equip chest guild:heavy/guard`를 실행한다.
 * `assets/guild/definitions/heavy/guard.json`은 아래와 같은 선택 파일이다. `slot`은 실제 슬롯 하나 또는 네 슬롯을 모두 가진 모델에 한해 `all`을 사용한다. `binding`은 BBModel 텍스처 배열의 0부터 시작하는 인덱스다. 바닐라는 0을 쓴다.
 * `image`는 확장자를 제외한 리소스 키다. 아래 예시는 `assets/metal/textures/guard/silver.png`와 `assets/guild/trim_textures/guard/stripe.png`를 읽는다. UV와 크기 비율을 원본에 맞춘다. 트림 마스크는 투명 배경과 [회색조 8단계](#equipment-textures-and-trims)를 사용한다.

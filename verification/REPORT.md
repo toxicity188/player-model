@@ -2,6 +2,46 @@
 
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
+## 플레이어 태그 13종과 망토 검증
+
+2026년 12월 15일에 [BetterModel v3 소스](https://github.com/toxicity188/BetterModel/tree/0c9051813f51223390d86d107cb4217a3483dfcb)를 조사했다. 실제 실행은 3.8.0 `af59125f8f9f49b734562deda1418b6adc7b9212`, Paper 26.3-277, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1에서 진행했다. 1280×720, GUI 2, 개인 시각 6000, 맑음, 밝기 15/15의 로컬 전시 환경이다. [이식 설계](../docs/bettermodel-migration.md)에 변경 대상과 호환성 제약을 정리했다.
+
+### 실행 명령
+
+```powershell
+.\gradlew clean checkLicenses test check build :library:javadoc :test-plugin:build :library:publishAllPublicationsToVerificationRepository "-PclientDir=.gradle/research" --offline --rerun-tasks --console=plain
+node verification/consumer/verify.mjs
+```
+
+라이브러리 33개, 플러그인 2개가 모두 통과했다. 1.21.4, 26.3, 26.4 공식 JAR로 기존 팩 해시를 검사했다. 기존 값 재구성에서 망토 아이템과 그 아이템이 참조하는 모델 한 개만 제외했다. 망토의 372개 UV, tintindex, 모서리 좌표, RGB와 입력 소유권을 별도로 검증했다. Java 21에서 POM과 Gradle 메타데이터 각각 일반 및 Shadow 소비자가 1,610개 리소스를 만들었다. 이전 1,608개에 망토 두 파일이 추가됐다. 로컬 검증 저장소만 사용했다.
+
+IntelliJ IDEA로 변경한 두 모듈의 Java 파일 12개를 검사했다. 오류는 없었다. 테스트 플러그인에서 BetterModel 내부 API 사용 경고 43개와 Paper 실험 API 경고 6개가 남았다. verification 아래 Java 파일 두 개는 IDEA 콘텐츠 루트 밖이라 직접 실행해 검증했다.
+
+[MCTest 준비 절차](mctest/README.md)에 따라 다음 두 Gradle 작업을 별도 터미널에서 실행한다. 새 클라이언트는 HUD를 한 번만 숨긴다.
+
+```powershell
+.\gradlew :test-plugin:runServer --no-configuration-cache
+.\gradlew -p verification/mctest runClient
+node verification/mctest/control.mjs connect key=f1 integration
+java verification/CapeComparison.java
+node verification/mctest/control.mjs motion
+```
+
+### 결과
+
+| 검사 | 관찰 결과 |
+| --- | --- |
+| 동일 카메라의 13개 표면 | 원본 [앞](evidence/cape/legacy-front.png)·[뒤](evidence/cape/legacy-back.png)·[옆](evidence/cape/legacy-side.png)과 교체본 [앞](evidence/cape/cape-front.png)·[뒤](evidence/cape/cape-back.png)·[옆](evidence/cape/cape-side.png)의 (525,145)부터 230×467 영역이 각각 픽셀 단위로 일치했다. |
+| 망토 | [흉갑](evidence/cape/cape-armored.png) 착용 시 y=330의 끝점이 x=684에서 700으로 이동했다. [해제](evidence/cape/cape-restored.png) 후 684로 복원됐다. [flutter](evidence/cape/cape-flutter.png)에서 몸통과 별도로 회전했다. [외부 PNG 교체](evidence/cape/pm-cape-changed.png)와 [해제](evidence/cape/pm-cape-cleared.png)를 확인했다. |
+| 관절과 복수 슬롯 | [diamond_stride](evidence/cape/pm-overlap.png)에서 양쪽 정강이에 스킨, LEGS, FEET가 공존했다. 90틱 동안 각 관절에서 원점과 두 축의 점을 비교했다. 12개 관절이 움직였고 스킨과 장비의 최대 거리 차이는 0.0블록이다. 기존 RPG 3종 × 4동작도 같은 결과다. |
+| glint와 네이티브 아이템 | [기본](evidence/cape/pm-plain.png)과 [머리](evidence/cape/pm-glint-head.png)·[가슴](evidence/cape/pm-glint-chest.png)·[다리](evidence/cape/pm-glint-legs.png)·[발](evidence/cape/pm-glint-feet.png)의 4개 표본 띠를 비교해 해당 슬롯만 달라짐을 확인했다. [호박](evidence/cape/pm-pumpkin.png), [스컬](evidence/cape/pm-skull.png), [겉날개](evidence/cape/pm-elytra.png)는 육안으로 확인했다. 네이티브 스컬에서는 glint를 켜도 눈에 띄는 차이가 없었다. |
+| 수동 편집 | [슬림 스킨, ranger, dusk, 염색, filigree와 금](evidence/cape/pm-combination.png)을 조합했다. 채팅에서 `/pmtest cape f` 뒤 Tab이 `file:sample`을 완성했다. 기존 pm_player 62개와 pm_steve 68개의 표시 UUID가 각 편집 전후 일치했다. 제거 뒤 모두 0개였다. |
+| 팩과 리로드 | 갤러리 SHA-1은 `200ee5f6b1cf1e65e3eabf3df7c6c43bb065a56c`이다. pmtest 팩은 `f2829bbbbadc2d90a2eda9fa7db74d0a71cc9df9`에서 외부 에셋 추가 시 `4166ebe8f299ec8bbd4ac3cb026195b5a2509ebe`로 바뀌었다. 제거 후 [원래 팩과 망토](evidence/cape/pm-reloaded.png)를 복원했다. 이름 충돌과 잘못된 BBModel을 거부했다. 잘못된 파일로 리로드가 실패한 뒤 기존 68개 표시와 선택 장비를 유지했다. |
+
+원본 비교에는 BetterModel의 SkinData와 원본 UVModel을 사용했다. ProfiledDummy의 망토 표시 조건만 테스트 매퍼로 우회했다. 정지 중 offset을 바꿔도 화면에 즉시 반영되지 않아 3.8.0에서는 위치가 다른 자식 본으로 교체했다. 첫 장시간 실행에서 Paper가 명령 빈도로 접속을 종료해 테스트 명령 간격을 24틱으로 늘린 뒤 전체 시나리오를 다시 통과했다. 서버 제한은 변경하지 않았다.
+
+실행하지 않은 항목은 3.9.0 개발 소스 빌드, 실제 플레이어 EntityTracker 교체, 외부 플러그인의 동작 호환성, 네트워크 프로필 다운로드, 1.21.4의 화면 비교와 패킷·메모리 계측이다. 아래의 이전 결과는 해당 시점의 기록이다.
+
 ## 라이브러리 배포 검증
 
 2026년 12월 15일에 `io.github.toxicity188:playermodel:1.0.0`을 로컬 저장소에 게시했다. [개발자 안내](../docs/publishing.md)의 빌드 명령을 에셋 없이 실행하고 `-PclientDir=.gradle/research --offline --rerun-tasks`로 다시 실행했다. 이전 기록의 `:library:publishLibraryPublicationToVerificationRepository`는 이제 `:library:publishAllPublicationsToVerificationRepository`로 실행한다.

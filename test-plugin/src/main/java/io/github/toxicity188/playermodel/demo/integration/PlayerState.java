@@ -10,16 +10,19 @@ package io.github.toxicity188.playermodel.demo.integration;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
+import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.profile.PlayerTextures;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -34,6 +37,8 @@ record PlayerState(
     String name,
     UUID id,
     @Nullable URL skin,
+    @Nullable URL cape,
+    @Nullable ItemStack head,
     boolean slim,
     Map<EquipmentSlot, Worn> equipment
 ) {
@@ -42,6 +47,7 @@ record PlayerState(
     static PlayerState capture(Player player, boolean sync) {
         var textures = player.getPlayerProfile().getTextures();
         var equipment = new EnumMap<EquipmentSlot, Worn>(EquipmentSlot.class);
+        ItemStack head = null;
         if (sync) {
             var inventory = player.getInventory();
             for (var slot : EquipmentSlot.values()) {
@@ -54,6 +60,10 @@ record PlayerState(
                 if (item.isEmpty()) continue;
                 var component = item.getData(DataComponentTypes.EQUIPPABLE);
                 if (component == null || component.assetId() == null) {
+                    if (slot == EquipmentSlot.HEAD) {
+                        head = item.clone();
+                        continue;
+                    }
                     throw new IllegalArgumentException(slot + " " + item.getType() + " 장비 에셋 ID 없음");
                 }
                 var asset = ResourceKey.parse(component.assetId().asString());
@@ -69,17 +79,23 @@ record PlayerState(
                         ResourceKey.parse(registries.getRegistry(RegistryKey.TRIM_MATERIAL).getKeyOrThrow(armor.getMaterial()).asString())
                     );
                 }
-                var override = item.getData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE);
-                equipment.put(slot, new Worn(data.build(), override != null ? override : !item.getEnchantments().isEmpty()));
+                equipment.put(slot, new Worn(data.build(), glint(item)));
             }
         }
         return new PlayerState(
             player.getName(),
             player.getUniqueId(),
             textures.getSkin(),
+            textures.getCape(),
+            head,
             textures.getSkinModel() == PlayerTextures.SkinModel.SLIM,
             Map.copyOf(equipment)
         );
+    }
+
+    static boolean glint(ItemStack item) {
+        var override = item.getData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE);
+        return override != null ? override : !item.getEnchantments().isEmpty();
     }
 
     CompiledParts encode(PlayerAssets assets) throws IOException {
@@ -98,6 +114,14 @@ record PlayerState(
                 }
             }
         }
+        return assets.model().skin(download(skin), slim ? SkinType.SLIM : SkinType.CLASSIC);
+    }
+
+    @Nullable ModelData encodeCape(PlayerAssets assets) throws IOException {
+        return cape == null ? null : assets.model().cape(download(cape));
+    }
+
+    private BufferedImage download(URL skin) throws IOException {
         if (!"textures.minecraft.net".equalsIgnoreCase(skin.getHost()) || !skin.getPath().matches("/texture/[a-fA-F0-9]{1,64}")) {
             throw new IOException("지원하지 않는 스킨 주소");
         }
@@ -111,8 +135,7 @@ record PlayerState(
             try (var input = connection.getInputStream()) {
                 var png = input.readNBytes(1048577);
                 if (png.length > 1048576) throw new IOException("Skin exceeds 1 MiB");
-                var image = PlayerAssets.png(png, 64, 64, name);
-                return assets.model().skin(image, slim ? SkinType.SLIM : SkinType.CLASSIC);
+                return PlayerAssets.png(png, 64, 64, name);
             }
         } finally {
             connection.disconnect();
