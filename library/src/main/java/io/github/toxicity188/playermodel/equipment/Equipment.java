@@ -30,6 +30,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -192,8 +193,8 @@ public final class Equipment {
         private final Pack pack;
         private final RotationMode rotationMode;
         private final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
-        private final Map<Wing, Map<ResourceKey, JsonObject>> wings = new EnumMap<>(Wing.class);
-        private final Map<PlayerLimb, Map<EquipmentSlot, Map<ResourceKey, JsonObject>>> items = new EnumMap<>(PlayerLimb.class);
+        private final Map<Wing, Map<ResourceKey, Layers>> wings = new EnumMap<>(Wing.class);
+        private final Map<PlayerLimb, Map<EquipmentSlot, Map<ResourceKey, Layers>>> items = new EnumMap<>(PlayerLimb.class);
         private final Map<PlayerLimb, Layout> layouts = new EnumMap<>(PlayerLimb.class);
         private final Map<Key, Definition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
         private final Map<Texture.Png, String> images = new HashMap<>();
@@ -227,11 +228,35 @@ public final class Equipment {
             return Map.copyOf(layouts);
         }
 
-        private JsonObject selector(int index, Map<ResourceKey, JsonObject> cases) {
-            var array = new JsonArray();
-            cases.forEach((key, model) ->
-                array.add(object("when", key.format(pack.omitMinecraftNamespace), "model", model)));
-            return pack.select(index, array);
+        private JsonObject selector(int index, Map<ResourceKey, Layers> cases) {
+            // Only group the very same compiled selector. Each group still checks the asset ID,
+            // so unknown items and slots without a matching trim stay empty.
+            var groups = new IdentityHashMap<JsonObject, JsonArray>();
+            cases.forEach((key, layers) -> {
+                if (layers.trim != null) {
+                    groups.computeIfAbsent(layers.trim, ignored -> new JsonArray()).add(key.format(pack.omitMinecraftNamespace));
+                }
+            });
+            var bases = new JsonArray(cases.size());
+            var trims = new JsonArray();
+            cases.forEach((key, layers) -> {
+                var asset = key.format(pack.omitMinecraftNamespace);
+                if (layers.trim != null) {
+                    var assets = groups.remove(layers.trim);
+                    if (assets != null && assets.size() == 1) {
+                        layers.base.add(layers.trim);
+                    } else if (assets != null) {
+                        trims.add(object("when", assets, "model", layers.trim));
+                    }
+                }
+                bases.add(object("when", asset, "model", pack.composite(layers.base)));
+            });
+            var base = pack.select(index, bases);
+            if (trims.isEmpty()) return base;
+            var models = new JsonArray(2);
+            models.add(base);
+            models.add(pack.select(index, trims));
+            return pack.composite(models);
         }
 
         public void append(PlayerLimb limb, JsonArray models) {
@@ -321,6 +346,11 @@ public final class Equipment {
         }
     }
 
+    private record Layers(
+        JsonArray base,
+        @Nullable JsonObject trim
+    ) {}
+
     private record Material(
         JsonObject bindings,
         Map<Integer, JsonObject> references
@@ -390,39 +420,40 @@ public final class Equipment {
                     .put(key.asset, register(new Channel(0, 0), batches)));
         }
 
-        private JsonObject register(Channel channel, List<Geometry.Batch> batches) {
+        private Layers register(Channel channel, List<Geometry.Batch> batches) {
             var models = new JsonArray();
             for (int i = 0; i < layers.size(); i++) {
                 var layer = layers.get(i);
-                var defaults = base(channel, batches, layer, Map.of());
                 if (i == 0 && !variants.isEmpty()) {
+                    var defaults = new JsonArray();
+                    appendBase(defaults, channel, batches, layer, Map.of());
                     var cases = new JsonArray();
                     variants.forEach((variant, images) -> {
                         var changed = batches.stream().flatMap(batch -> batch.bindings().stream())
                             .anyMatch(index -> images.containsKey(index) && !images.get(index).equals(layer.images().get(index)));
                         if (!changed) return;
                         var value = variant.format(compiler.pack.omitMinecraftNamespace);
-                        cases.add(object("when", value, "model", base(channel, batches, layer, images)));
+                        var variantModels = new JsonArray();
+                        appendBase(variantModels, channel, batches, layer, images);
+                        cases.add(object("when", value, "model", compiler.pack.composite(variantModels)));
                     });
                     if (!cases.isEmpty()) {
-                        var selector = compiler.pack.select(channel.string() + 2, cases);
-                        selector.add("fallback", defaults);
-                        models.add(selector);
-                        continue;
+                        models.add(compiler.pack.select(channel.string() + 2, cases, compiler.pack.composite(defaults)));
+                    } else {
+                        models.addAll(defaults);
                     }
+                } else {
+                    appendBase(models, channel, batches, layer, Map.of());
                 }
-                models.add(defaults);
             }
-            if (!trims.isEmpty()) {
-                var overlay = new Overlay(channel, batches, trims);
-                var selector = compiler.overlays.computeIfAbsent(overlay, ignored -> trimSelector(channel, batches));
-                if (selector != null) models.add(selector);
-            }
-            return models.size() == 1 && layers.getFirst().images().size() > 1
-                ? models.get(0).getAsJsonObject() : compiler.pack.composite(models);
+            if (trims.isEmpty()) return new Layers(models, null);
+            var overlay = new Overlay(channel, batches, trims);
+            var selector = compiler.overlays.computeIfAbsent(overlay, ignored -> trimSelector(channel, batches));
+            return new Layers(models, selector);
         }
 
-        private JsonObject base(
+        private void appendBase(
+            JsonArray models,
             Channel channel,
             List<Geometry.Batch> batches,
             Texture layer,
@@ -430,7 +461,6 @@ public final class Equipment {
         ) {
             int dye = dyes.indexOf(layer.dye());
             int tint = dye < 0 ? -1 : channel.color() + (dye == 0 ? 0 : 8 + dye);
-            var models = new JsonArray();
             for (var batch : batches) {
                 var images = new TreeMap<Integer, Texture.Png>();
                 for (var binding : batch.bindings()) {
@@ -438,7 +468,6 @@ public final class Equipment {
                 }
                 models.add(compiler.model(batch, images, tint));
             }
-            return models.size() == 1 ? models.get(0).getAsJsonObject() : compiler.pack.composite(models);
         }
 
         private @Nullable JsonObject trimSelector(Channel channel, List<Geometry.Batch> batches) {

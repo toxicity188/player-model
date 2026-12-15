@@ -165,6 +165,26 @@ public final class VanillaAssets {
     }
 
     /**
+     * Copies the bounded source files for editing before the compiler parses images and layers.
+     * The returned map and each byte array belong to the caller. Compilation validates the merged assets.
+     * <pre>{@code
+     * var files = assets.copyFiles();
+     * files.put(path, png);
+     * builder.vanillaAssets(VanillaAssets.of(assets.version(), files));
+     * }</pre>
+     *
+     * @return mutable pack paths and bytes
+     * @throws IllegalArgumentException if the archive is invalid
+     * @since 2.0.0
+     */
+    public @NotNull Map<String, byte[]> copyFiles() {
+        if (jar != null) return read(Inputs.DEFAULT_GSON);
+        var copy = new TreeMap<String, byte[]>();
+        files.forEach((path, bytes) -> copy.put(path, bytes.clone()));
+        return copy;
+    }
+
+    /**
      * Adds the source to a matching compiler.
      *
      * @param compiler destination
@@ -197,18 +217,21 @@ public final class VanillaAssets {
                 }
             }
             long total = 0;
+            var asset = ASSET.matcher("");
             for (var iterator = zip.entries(); iterator.hasMoreElements(); ) {
                 var entry = iterator.nextElement();
                 var path = entry.getName();
-                if (!ASSET.matcher(path).matches()) continue;
+                if (!path.startsWith("assets/") || !asset.reset(path).matches()) continue;
                 path = ResourceKey.of("asset", path).path();
                 total += entry.getSize();
-                if (total > ARCHIVE_LIMIT || entry.getSize() < 0 || entries.containsKey(path)) {
+                if (total > ARCHIVE_LIMIT || entry.getSize() < 0 || entry.getSize() > Inputs.LIMIT || entries.containsKey(path)) {
                     throw new IOException("Duplicate or oversized client entry " + path);
                 }
                 try (var stream = zip.getInputStream(entry)) {
-                    var bytes = Inputs.read(stream, Inputs.LIMIT);
-                    if (bytes.length != entry.getSize()) throw new IOException("Truncated entry " + path);
+                    var bytes = new byte[(int) entry.getSize()];
+                    if (stream.readNBytes(bytes, 0, bytes.length) != bytes.length || stream.read() != -1) {
+                        throw new IOException("Incorrect entry size " + path);
+                    }
                     var checksum = new CRC32();
                     checksum.update(bytes);
                     if (checksum.getValue() != entry.getCrc()) throw new IOException("CRC mismatch for " + path);

@@ -82,7 +82,7 @@ class VanillaTest {
         var model = builder.build();
         PlayerModelTest.closed(model);
         // Original skin and armor JSON presets, including both foreleg textures.
-        var expected = "259f6410d926232db42fa75ed2f8e606d4d95b20e4105879c58c124927506ca8";
+        var expected = "9921c806307b5a5bdc27ea36437117dbb0449e2146c1101b6bae67ff97a68bb6";
         assertEquals(expected, PlayerModelTest.flatFingerprint(model));
         assertEquals(expected, PlayerModelTest.flatFingerprint(PlayerModel.builder().omitMinecraftNamespace(false)
             .vanillaAssets(legacy).build()));
@@ -298,6 +298,9 @@ class VanillaTest {
         var error = assertThrows(IllegalArgumentException.class, incomplete::extract);
         assertTrue(error.getMessage().contains(base));
         assertTrue(error.getMessage().contains(path));
+        var editable = offline.copyFiles();
+        Arrays.fill(editable.get(base), (byte) 0);
+        editable.clear();
         assertArrayEquals(snapshot.get(base).bytes(), offline.extract().get(base).bytes());
         assertTrue(PlayerModel.builder().vanillaAssets(offline).build().equipmentSlots().containsKey(ResourceKey.parse("extra:nested/outfit")));
     }

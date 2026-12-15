@@ -11,6 +11,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
@@ -309,14 +310,23 @@ class BlockbenchTest {
         var item = model.resources().stream().filter(file -> file.path().endsWith("/limb/head.json"))
             .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models")
                 .get(1).getAsJsonObject().getAsJsonObject("on_true")).findFirst().orElseThrow();
-        var cases = item.getAsJsonArray("cases");
+        var layers = item.getAsJsonArray("models");
+        assertEquals(2, layers.size());
+        var base = layers.get(0).getAsJsonObject();
+        var cases = base.getAsJsonArray("cases");
         assertEquals(cases.get(0).getAsJsonObject().get("model"), cases.get(1).getAsJsonObject().get("model"));
-        var trims = cases.get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models")
-            .get(1).getAsJsonObject().getAsJsonArray("cases");
+        var overlay = layers.get(1).getAsJsonObject();
+        assertEquals(base.get("index"), overlay.get("index"));
+        assertEquals("empty", overlay.getAsJsonObject("fallback").get("type").getAsString());
+        assertEquals(1, overlay.getAsJsonArray("cases").size());
+        var shared = overlay.getAsJsonArray("cases").get(0).getAsJsonObject();
+        assertEquals(List.of("example:knight", "second:knight"),
+            shared.getAsJsonArray("when").asList().stream().map(JsonElement::getAsString).toList());
+        var trims = shared.getAsJsonObject("model").getAsJsonArray("cases");
         var shades = new ArrayList<Integer>();
         var ids = new HashSet<String>();
         for (var trim : trims) {
-            var reference = trim.getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models").get(0).getAsJsonObject();
+            var reference = trim.getAsJsonObject().getAsJsonObject("model");
             ids.add(reference.get("model").getAsString());
             shades.add(reference.getAsJsonArray("tints").get(0).getAsJsonObject().get("index").getAsInt());
         }

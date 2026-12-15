@@ -99,11 +99,24 @@ public final class Skins {
         double endY,
         double endZ
     ) {
+        private static JsonArray vector(double x, double y, double z) {
+            var values = new JsonArray(3);
+            values.add(x);
+            values.add(y);
+            values.add(z);
+            return values;
+        }
+
         JsonObject element(int index) {
+            var uv = new JsonArray(4);
+            uv.add(0);
+            uv.add(0);
+            uv.add(16);
+            uv.add(16);
             return object(
-                "from", List.of(x, y, z),
-                "to", List.of(endX, endY, endZ),
-                "faces", object(face, object("uv", List.of(0, 0, 16, 16), "texture", "#0", "tintindex", index))
+                "from", vector(x, y, z),
+                "to", vector(endX, endY, endZ),
+                "faces", object(face, object("uv", uv, "texture", "#0", "tintindex", index))
             );
         }
     }

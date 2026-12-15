@@ -112,7 +112,11 @@ public final class Pack {
     }
 
     public JsonObject composite(JsonArray models) {
-        return object("type", minecraft("composite"), "models", models);
+        return switch (models.size()) {
+            case 0 -> empty();
+            case 1 -> models.get(0).getAsJsonObject();
+            default -> object("type", minecraft("composite"), "models", models);
+        };
     }
 
     public JsonObject condition(int flag, JsonObject visible, JsonObject hidden) {
@@ -134,6 +138,11 @@ public final class Pack {
     }
 
     public JsonObject select(int index, JsonArray cases) {
+        return select(index, cases, empty());
+    }
+
+    public JsonObject select(int index, JsonArray cases, JsonObject fallback) {
+        if (cases.isEmpty()) return fallback;
         return object(
             "type",
             minecraft("select"),
@@ -144,7 +153,7 @@ public final class Pack {
             "cases",
             cases,
             "fallback",
-            empty()
+            fallback
         );
     }
 

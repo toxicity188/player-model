@@ -44,8 +44,8 @@ class ClientTest {
                 .map(file -> Inputs.json(file.bytes()))
                 .anyMatch(json -> json.has("elements") && !json.has("textures")));
             var expected = version.equals("1.21.4")
-                ? "a6319fbcee46ab73ef9004e46ed8100ebc6bd4b6bc49b1dc0e85c49f93251aa4"
-                : "1f04f6bf18d7ce0d97490e51806778bf50e2544f998e656f401b139338b07690";
+                ? "ba477af432ce34a73a9b28abee58f35fa11f56bf50be35dafbabdd6471e311b7"
+                : "902f1f1ef6cfb5aec927538c3033c74a436888be7dc28a5969434dd64a904f8f";
             assertEquals(expected, PlayerModelTest.flatFingerprint(model));
             var compact = builder.omitMinecraftNamespace(true).build();
             PlayerModelTest.closed(compact);

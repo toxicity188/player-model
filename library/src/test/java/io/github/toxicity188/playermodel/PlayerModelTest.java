@@ -7,6 +7,7 @@
 
 package io.github.toxicity188.playermodel;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
@@ -115,6 +116,21 @@ public class PlayerModelTest {
         assertEquals("[11.75,7.0625,8.0]", elements.get(0).getAsJsonObject().get("from").toString());
         assertEquals("[4.25,-7.0,8.9375]", elements.get(371).getAsJsonObject().get("to").toString());
         assertThrows(IllegalArgumentException.class, () -> MODEL.cape(new BufferedImage(64, 16, 2)));
+    }
+
+    @Test
+    void compositePreservesOrderAndOnlyWrapsMultipleModels() {
+        var pack = new Pack("test", List.of(), Pack.Naming.defaults(false), Inputs.DEFAULT_GSON, true);
+        var models = new JsonArray();
+        assertEquals(pack.empty(), pack.composite(models));
+        var first = pack.reference("test:one", 4);
+        models.add(first);
+        assertSame(first, pack.composite(models));
+        var second = pack.reference("test:two", 9);
+        models.add(second);
+        var composite = pack.composite(models);
+        assertEquals("composite", composite.get("type").getAsString());
+        assertEquals(List.of(first, second), composite.getAsJsonArray("models").asList());
     }
 
     @Test
@@ -414,6 +430,15 @@ public class PlayerModelTest {
         if (element.isJsonArray()) element.getAsJsonArray().forEach(child -> visit(child, reference));
         if (!element.isJsonObject()) return;
         var object = element.getAsJsonObject();
+        if (object.has("type") && ResourceKey.parse(object.get("type").getAsString()).equals(ResourceKey.parse("composite"))) {
+            var models = object.getAsJsonArray("models");
+            assertTrue(models.size() > 1);
+            for (var child : models) {
+                var type = ResourceKey.parse(child.getAsJsonObject().get("type").getAsString());
+                assertNotEquals(ResourceKey.parse("composite"), type);
+                assertNotEquals(ResourceKey.parse("empty"), type);
+            }
+        }
         if (object.has("type") && ResourceKey.parse(object.get("type").getAsString()).equals(ResourceKey.parse("model"))) {
             reference.accept(object);
         }
