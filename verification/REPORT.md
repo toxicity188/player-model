@@ -1,5 +1,22 @@
 # PlayerModel 구현 및 검증 보고서
 
+## 2.0.0 레퍼런스 아머와 사용자 가이드
+
+2026년 12월 15일. [Blockbench Minecraft Style Guide](https://www.blockbench.net/wiki/guides/minecraft-style-guide/)를 기준으로 큐브는 실루엣과 움직이는 부위에 배정했다. 금속은 짧은 반사광, 가죽은 갈색 계열의 명암, 로브는 세로 주름을 따라 계단식 색조 변화를 넣었다. Blockbench Desktop 5.2.4에서 [원본 세 벌](../test-plugin/src/main/resources/assets/rpg/equipment)을 Generic Model로 열어 UV와 착용 형태를 검토했다.
+
+| 모델 | 큐브 수 변경 전 | 변경 후 | 기본 텍스처의 불투명 색상 수 | 트림 픽셀 수 |
+| --- | ---: | ---: | ---: | ---: |
+| Aegis | 106 | 25 | 51 | 226 |
+| Ranger | 101 | 25 | 44 | 232 |
+| Arcanist | 98 | 30 | 48 | 254 |
+
+- 내장 기본·디테일, 외부 Dusk·Filigree PNG 12장을 각각 256×256에서 128×128로 다시 그렸다. 색상 수는 내장 두 장의 합집합이다. 480개 면에서 UV 폭과 높이가 해당 변의 길이를 반올림한 값과 일치한다. 두 바인딩의 UV는 서로 겹치지 않는다. 기본과 Dusk의 알파가 같고 모든 마스크 픽셀이 바인딩 0의 불투명 영역 안에 있다. 기존 관절 태그와 피벗을 비교했다.
+- 동일한 로컬 서버에서 `/playermodeltest pack`으로 생성한 `http://127.0.0.1:25585/gallery.zip`을 비교했다. BetterModel 리소스와 회전 예제도 포함한다. 7,625개 항목 4,150,886 B에서 7,547개 항목 4,007,920 B로 줄었다. 차이는 142,966 B(3.44%)다. SHA-1은 각각 `138f4e5ec71a297647ed02029899a4060069b3d8`, `998963742a5fdf0853513673122653d95b92d861`이다.
+- [MCTest 실행 절차](mctest/README.md)에 따라 Paper 26.3-277, BetterModel 3.8.0, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1을 사용했다. HUD를 숨긴 클라이언트에서 `node verification/mctest/control.mjs rpg-capture`를 실행했다. 최종 팩은 한 번 로드됐다. 세 벌 모두 정면·측면·후면·사선, 팔꿈치와 무릎 90도, 슬롯별 착용, 원본 복원, 재질·염색·트림·광택을 확인했다. 한 벌은 12개, 세 벌은 36개, 네 슬롯을 따로 입힌 네 인물은 48개 디스플레이다. 다이아몬드 전신 착용도 정강이에 스킨·레깅스·부츠를 합쳐 총 12개다.
+- Classic의 twist, salute, stride, roll과 Slim의 stride를 세 벌에 적용했다. 15개 장면에서 각 90틱 동안 12개 관절 모두 회전했고 디스플레이는 12개였다. 장면당 9프레임을 촬영했다. Slim의 다른 세 동작은 이번 범위에서 실행하지 않았다.
+- [문서용 PNG 7장](../docs/images)은 1280×720, GUI 2, 시각 6000, 맑음, 석영 바닥, 청록색 테라코타 배경에서 촬영한 원본이다. 촬영 중에만 전시실 안쪽 Z ±5, X −5에 임시 벽을 세웠다. 기본 카메라 거리 2.12블록에서 `rpg`, `rpg_slim`, `rpg_dusk`, `rpg_dye`, `rpg_trim`, `ranger_stride`와 `rpg`의 `camera back`을 사용했다. 기존 증거는 그대로 보존했다.
+- `clean checkLicenses test check build :library:javadoc :library:publishAllPublicationsToVerificationRepository`와 `node verification/consumer/verify.mjs`가 통과했다. `test --rerun-tasks "-PclientDir=.gradle/research"`로 1.21.4, 26.3, 26.4 JAR을 포함한 라이브러리 35개와 테스트 플러그인 2개를 재실행했다. 실패와 건너뜀이 없다. 로컬 POM 및 Gradle 메타데이터 소비자는 일반 실행과 Shadow 실행에 성공했다. Maven Central 2.0.0 JAR로 Java 21 예제 13개를 컴파일하고 QuickStart, FirstPack, Aegis 네 슬롯 합성을 실행했다.
+
 ## 2.0.0-SNAPSHOT 관절당 단일 아이템 검증
 
 2026년 12월 15일. 기준 소스는 이 작업 직전의 `e6bcdb4`와 로컬 빌드 1.0.0이다. 이미 배포된 아티팩트, BetterModel 원본, 원격 저장소에는 변경이 없다. 새 버전은 로컬 검증 저장소에만 생성했다.
@@ -8,7 +25,7 @@
 
 - 동일 빌드의 스킨과 장비 선택을 캐시한다. `CompiledParts.compose(skin, leggings, boots)`는 각 관절에 하나의 `ModelData`를 반환한다. 해제한 선택은 인수에서 뺀다. 장비만 바꾸면 원본 이미지를 읽지 않는다. 같은 아이템 키를 유지하고 CMD를 교체한다.
 - 슬롯 순서는 HEAD, CHEST, LEGS, FEET 중 해당 관절에 정의가 있는 순서다. 스킨과 slim은 flag 0, 1이고 슬롯 i는 flag 2+i다. 이진 오버레이는 그 뒤에 위치한다. 기본 투명도는 float 0부터다. 슬롯마다 string 3i부터 에셋·패턴·텍스처를 쓰고 색상은 기본 염색·트림 8색·추가 염색 순이다. 스킨 픽셀은 모든 슬롯 블록 다음에 온다. 같은 관절에서 슬롯마다 독립적인 condition과 select를 만들며 비활성 분기는 empty다.
-- 1.0.0의 두 맵을 받는 레코드 생성자를 제거했다. 기존 리소스팩은 재생성해야 한다. [API 예제](../docs/runtime-integration.md)와 [원본 소스 대조 및 이식 범위](../docs/bettermodel-migration.md)를 참고한다.
+- 1.0.0의 두 맵을 받는 레코드 생성자를 제거했다. 기존 리소스팩은 재생성해야 한다. [API 예제](../docs/runtime-integration.md)와 [원본 소스 대조 및 이식 범위](bettermodel-migration.md)를 참고한다.
 
 ### 실클라이언트 결과
 
@@ -73,7 +90,7 @@ java verification/CapeComparison.java
 
 ## 플레이어 태그 13종과 망토 검증
 
-2026년 12월 15일에 [BetterModel v3 소스](https://github.com/toxicity188/BetterModel/tree/0c9051813f51223390d86d107cb4217a3483dfcb)를 조사했다. 실제 실행은 3.8.0 `af59125f8f9f49b734562deda1418b6adc7b9212`, Paper 26.3-277, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1에서 진행했다. 1280×720, GUI 2, 개인 시각 6000, 맑음, 밝기 15/15의 로컬 전시 환경이다. [이식 설계](../docs/bettermodel-migration.md)에 변경 대상과 호환성 제약을 정리했다.
+2026년 12월 15일에 [BetterModel v3 소스](https://github.com/toxicity188/BetterModel/tree/0c9051813f51223390d86d107cb4217a3483dfcb)를 조사했다. 실제 실행은 3.8.0 `af59125f8f9f49b734562deda1418b6adc7b9212`, Paper 26.3-277, ViaVersion 5.13.0, Fabric 26.4, MCTest 26.4.0.1에서 진행했다. 1280×720, GUI 2, 개인 시각 6000, 맑음, 밝기 15/15의 로컬 전시 환경이다. [이식 설계](bettermodel-migration.md)에 변경 대상과 호환성 제약을 정리했다.
 
 ### 실행 명령
 
@@ -300,7 +317,7 @@ java -jar build/consumer/build/libs/consumer-all.jar examples build/consumer/cac
 
 [가죽 염색](evidence/api/dye-front.png), [트림](evidence/api/trim-front.png), [단일 장비 선택](evidence/api/sentry-front.png)을 포함한 대표 장면을 육안으로 확인했다. 기존 RPG 증거 중 같은 이름의 정적 이미지 17개에서 상단 140픽셀을 제외하고 비교했다. 15개는 픽셀이 일치했고, 두 이미지는 글린트와 관절 각도 장면에서 차이가 있었다. 이전 루트 증거의 스킨과 현재 전시의 기본 스킨은 다르다. 모든 장면의 픽셀 일치를 주장할 수 없다. 클라이언트 모델·텍스처 로드 오류는 없었다. 오프라인 계정의 Realms 인증 오류는 로컬 접속에 영향을 주지 않았다. 1.21.4와 26.3 클라이언트는 이번에 실행하지 않았다.
 
-디렉터리 규격은 [설계 초안](../docs/external-assets.md)에만 기록했다. 편집 디렉터리 로더와 자동 이전 기능은 추가하지 않았다.
+디렉터리 규격은 [설계 초안](external-assets.md)에만 기록했다. 편집 디렉터리 로더와 자동 이전 기능은 추가하지 않았다.
 
 ## 모델 재사용과 CMD 비용
 

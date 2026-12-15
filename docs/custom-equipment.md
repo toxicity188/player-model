@@ -2,6 +2,20 @@
 
 Author static equipment as a Generic Model in Blockbench. Start from a copy of the [joint template](../examples/template.bbmodel) or inspect the [finished knight](../examples/assets/example/equipment/knight.bbmodel). Keep the reference body excluded from export.
 
+## Reference sets
+
+Open a model in Blockbench and expand the four slot groups. Each file embeds a 128×128 base atlas at index 0 and fixed details at index 1. The two companion PNGs share the base UV layout.
+
+| Model | Study | Dusk texture | Trim mask |
+| --- | --- | --- | --- |
+| [Aegis](../test-plugin/src/main/resources/assets/rpg/equipment/aegis.bbmodel) | A dyed plume and tabard over steel plates | [Dusk](../test-plugin/src/main/resources/assets/rpg/equipment/aegis_dusk.png) | [Filigree](../test-plugin/src/main/resources/assets/rpg/equipment/aegis_trim.png) |
+| [Ranger](../test-plugin/src/main/resources/assets/rpg/equipment/ranger.bbmodel) | An open hood, asymmetric shoulders and a pack | [Dusk](../test-plugin/src/main/resources/assets/rpg/equipment/ranger_dusk.png) | [Filigree](../test-plugin/src/main/resources/assets/rpg/equipment/ranger_trim.png) |
+| [Arcanist](../test-plugin/src/main/resources/assets/rpg/equipment/arcanist.bbmodel) | A tilted hat tip and robe panels split across the legs | [Dusk](../test-plugin/src/main/resources/assets/rpg/equipment/arcanist_dusk.png) | [Filigree](../test-plugin/src/main/resources/assets/rpg/equipment/arcanist_trim.png) |
+
+![Back view of the robe, pack and helmet plume](images/back.png)
+
+Edit the base atlas first. Keep roughly one pixel per model unit. If you move a face in the UV editor, move the same pixels in the Dusk texture and mask. Keep the texture order when saving. [Register the companion files](equipment.md#equipment-textures-and-trims) before selecting them.
+
 ## Load the knight
 
 Pass the directory **containing** `assets` to the compiler. With `examples` as the root, `assets/example/equipment/knight.bbmodel` becomes `example:knight`. Nested paths work too. For example, `assets/guild/equipment/heavy/guard.bbmodel` becomes `guild:heavy/guard`.

@@ -1,6 +1,6 @@
 # BetterModel 단일 아이템 이식
 
-PlayerModel 2.0.0-SNAPSHOT은 기존 관절 하나에 `ModelData` 하나를 반환한다. 1.0.0의 스킨과 슬롯별 아이템 키는 새 팩에서 쓸 수 없다. 팩과 컴파일 결과를 함께 교체한다. BetterModel 원본과 배포된 1.0.0에는 변경이 없다.
+PlayerModel 2.0.0은 기존 관절 하나에 `ModelData` 하나를 반환한다. 1.0.0의 스킨과 슬롯별 아이템 키는 새 팩에서 쓸 수 없다. 팩과 컴파일 결과를 함께 교체한다. BetterModel 원본과 배포된 1.0.0에는 변경이 없다.
 
 ## 기존 구현과의 대조
 
@@ -13,7 +13,7 @@ PlayerModel 2.0.0-SNAPSHOT은 기존 관절 하나에 `ModelData` 하나를 반�
 
 1. 기존 ArmorManager가 준비하던 에셋을 명시적인 클라이언트 버전과 함께 `PlayerModel.builder()`에 등록한다. BetterModel이 사용 중인 경로 할당기를 `naming(textures, models, items)`에 전달할 수 있다. `resources()`를 팩에 한 번만 추가한다. 서버와 플레이어 프로필 처리는 소비자가 맡는다.
 2. 스킨·소매 설정이 바뀔 때만 `model.skin(...)`을 실행한다. 각 슬롯의 선택은 `model.equipment(...)`로 따로 갱신한다. 네임스페이스와 선택한 텍스처, 트림 패턴, 팔레트, 염색을 보존한다. 장비가 없으면 해당 인수를 생략한다.
-3. 같은 빌드의 원본 레이어를 `CompiledParts.compose(skin, helmet, chest, leggings, boots)`에 넣는다. 결과를 한 번 저장하고 매퍼에서 관절을 조회한다. 1.0.0의 공개 레코드 생성자와 수동 CMD 결합 코드는 제거한다. 순서와 패딩은 [라이브러리](runtime-integration.md)가 처리한다.
+3. 같은 빌드의 원본 레이어를 `CompiledParts.compose(skin, helmet, chest, leggings, boots)`에 넣는다. 결과를 한 번 저장하고 매퍼에서 관절을 조회한다. 1.0.0의 공개 레코드 생성자와 수동 CMD 결합 코드는 제거한다. 순서와 패딩은 [라이브러리](../docs/runtime-integration.md)가 처리한다.
 4. 팩을 다시 컴파일하면 모든 레이어를 다시 만든다. 같은 팩 안에서 장비를 해제하거나 바꿀 때는 해당 슬롯만 교체하고 다시 합성한다. 아이템 키가 같아도 네 CMD 목록을 빈 목록까지 모두 덮어쓴다.
 
 ```java
@@ -48,4 +48,4 @@ return BetterModel.nms().createSkinItem(
 
 기존 `SkinData.head`는 `armor.helmet()`을 모델로 변환한다. 일반 머리 아이템과 스컬의 네이티브 모델은 이 CMD에 포함되지 않는다. 같은 본에서 원본 스택을 대신 표시하면 스킨 머리를 잃는다. 둘을 같이 보여 주는 예제는 pm_player에 명시한 HEAD 변환 부착점 둘을 사용한다. 겉날개 역시 좌우 전용 부착점을 사용한다. 이 예제 리그는 몸 12개와 예외 4개로 총 16개다. 원래 steve에는 이 부착점을 추가하지 않는다.
 
-실행 범위는 [미리보기](../verification/gallery.md)의 DummyTracker다. 배포된 BetterModel의 플레이어 EntityTracker나 `/bm play`에 새 컴파일러를 연결하지 않았다. 실제 이식 시 기존 장비 변경 감지, 프로필 캐시 무효화, 이벤트와 팩 전송을 유지하고 기존 DynamicUV 및 ArmorModel 의존성과 로더 등록을 정리한다.
+실행 범위는 [미리보기](gallery.md)의 DummyTracker다. 배포된 BetterModel의 플레이어 EntityTracker나 `/bm play`에 새 컴파일러를 연결하지 않았다. 실제 이식 시 기존 장비 변경 감지, 프로필 캐시 무효화, 이벤트와 팩 전송을 유지하고 기존 DynamicUV 및 ArmorModel 의존성과 로더 등록을 정리한다.

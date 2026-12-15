@@ -34,6 +34,10 @@ public final class Appearance {
 
 For all outer layers, use `skin(image, type)`. For none, pass `Set.of()` as the third argument. The six controls are `HAT`, `JACKET`, `LEFT_SLEEVE`, `RIGHT_SLEEVE`, `LEFT_PANTS` and `RIGHT_PANTS`. A sleeve or trouser leg covers both segments of its limb. The jacket covers the chest, waist and hip.
 
+![Aegis, Ranger and Arcanist on the Slim rig](images/slim.png)
+
+The two layouts use the same [joint pivots](custom-equipment.md#authoring-and-coordinates). Custom cubes keep their authored width. Check the arm openings on both layouts.
+
 ## Read the results
 
 `skin` returns twelve limb entries in `CompiledParts.parts()` and no wings. Each limb reserves the equipment color blocks required by the pack, followed by base RGB pixels and overlay RGB pixels. The skin and equipment visibility flags precede any binary overlay flags. Hiding a layer preserves the pixel indices. See the [CMD layout](runtime-integration.md#apply-an-item).

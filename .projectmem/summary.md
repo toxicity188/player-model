@@ -20,8 +20,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - ...and 41 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...4 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Compile armor from limb and wing Geometry, ordered Texture layers and optional TrimTexture masks. Index overrides by asset, slot and face texture number. Keep CMD strings 0 and 1 and add string 2 only for registered variants. Reserve BBModel texture names trim.<index>.<pattern>.png in the asset...
+- ...5 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Use BetterModel 3.8.0 steve roll in the test plugin only. Create a separate ModelRenderer with the original bone hierarchy and animations, attach PlayerModel skin and armor to a single DummyTracker, and compare joint positions during motion.
 - After user approval, remove synthetic gallery skin and old knight demos. Use Blockbench Java Wide and Slim templates in classic, slim and skins, local client Steve/Alex for portraits, and Steve with and without overlays. Keep library regression tests.
 - Use the selected texture variant as the armor material for matching a darker trim, falling back to the asset ID only without a variant. Keep model paths SHA-256 based and CMD tint indices outside geometry cache keys.
@@ -36,9 +35,9 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Use one Vanniktech 0.37.0 Java publication in library for verification, Maven Central and GitHub Packages. Keep Gson API, JOML runtime and annotations compile-only. Isolate release targets in separate jobs and enable signing for Central only. [library/build.gradle.kts]
 - Keep cape independent of PlayerLimb and Wing. Encode 372 RGB colors from 64x32 or 64x64. BetterModel owns cape visibility, download and offsets. Use the 3.8.0 steve renderer copy with slot children in tests only.
 - Use one limb item with a skin gate, slim gate, independent per-limb slot gates, selectors and nonoverlapping dye/trim prefixes before pixel colors. Keep cape and wings separate. Target 2.0.0-SNAPSHOT for incompatible changes.
+- Redesign the three RPG examples for Java desktop with roughly one pixel per model unit on 128×128 atlases, vanilla lighting and cutouts. Keep the 12 rigid joints, slot bindings, embedded base and fixed detail, with dusk and filigree on binding 0.
 
 ## Notes
-- New feature: Add test model [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java]
 - New feature: Add DisplayContext API [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java]
 - BetterModel 3.8.0 /pmtest passed 34 Gradle tests and MCTest 26.4 integration with 62 stable display UUIDs, zero after removal, external nested equipment, failed reload recovery and restored SHA-1 563908821f9ef0322dd09ec017b79e18e96278d2. See verification/REPORT.md and...
 - gotcha: BetterModel 3.8.0 Commands.kt:278 /bm play calls limb.getOrCreate(player.wrap()) on a player EntityTracker. PlayerTag.java:115 only resolves cached Preview DummyTracker sources. pm_player has no cubes and unbound tags return air. Successful pack delivery cannot bind a player.
@@ -48,6 +47,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - gotcha: PlayerModel.cape is present in the local 1.0.0 verification JAR but its Javadoc says @since 1.1.0. Document checkout behavior separately from released availability. [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java:140]
 - English developer guides cover 9 topics. Gallery commands moved to verification/gallery.md. Verified 13 Java examples on JDK 21.0.8, offline examples, 251 local references, 4 badge SVGs and 35 tests with client JARs. Update pre-release and local build badges when published. [docs/README.md]
 - 2.0.0-SNAPSHOT composite verification in verification/REPORT.md. 35 tests, 13 Java examples, metadata/POM and Shadow consumers passed. MCTest steve 15 displays, pm_player 16, 15 baseline crops identical. Use the new pm_player.bbmodel in existing test directories.
+- PlayerModel 2.0.0 reference armor review in verification/REPORT.md. Aegis 25 cubes, Ranger 25, Arcanist 30. All 128×128. MCTest 26.4 passed 15 motion scenes and the gallery ZIP measured 4,007,920 B. All 37 tests passed with three client JARs. Compiled 13 Java examples against Central 2.0.0 and...
 
 ## Key files
 - `1.21.4`

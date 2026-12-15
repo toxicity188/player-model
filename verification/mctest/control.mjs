@@ -315,10 +315,11 @@ async function gallery(mode) {
     shots.skins = ["front", "back"];
     shots.overlays = ["front", "back"];
     shots.rpg = ["front", "back"];
+    for (const mode of ["slim", "dusk", "dye", "trim"]) shots["rpg_" + mode] = ["front"];
     shots.aegis_gold = ["front"];
     shots.aegis_darker = ["front"];
     for (const name of ["aegis", "ranger", "arcanist"]) {
-        for (const animation of ["twist", "salute", "stride", "roll"]) {
+        for (const animation of ["twist", "salute", "stride", "roll", "slim_stride"]) {
             const start = (await events()).length;
             const scene = name + "_" + animation;
             await step(scene);
@@ -343,7 +344,7 @@ async function gallery(mode) {
         await step(scene);
         if (!(await events()).includes("Gallery scene " + scene + " displays")) throw Error("Missing scene " + scene);
         if (/^(aegis|ranger|arcanist|rpg)(_|$)/.test(scene)) {
-            const count = scene === "rpg" ? 36 : scene.endsWith("_slots") ? 48 : 12;
+            const count = scene.startsWith("rpg") ? 36 : scene.endsWith("_slots") ? 48 : 12;
             if (!(await events()).split(/\r?\n/).some(line => line.endsWith("Gallery scene " + scene + " displays " + count))) {
                 throw Error("Expected " + count + " displays for " + scene);
             }

@@ -2,39 +2,9 @@
 
 Start with an offline skin pack. Add vanilla assets or custom equipment when you need them. The application that consumes PlayerModel needs Java 21 or newer.
 
-## Use this checkout
+## Install PlayerModel
 
-Use `io.github.toxicity188:playermodel:2.0.0-SNAPSHOT` for the composite API. Create a local Maven repository from this checkout. Run the wrapper with JDK 25 and have JDK 21 available as a toolchain.
-
-```sh
-bash gradlew :library:publishAllPublicationsToVerificationRepository
-```
-
-On Windows, use `.\gradlew.bat :library:publishAllPublicationsToVerificationRepository`. The task writes to `library/build/repository` inside the checkout. It needs no registry credentials.
-
-In a separate Gradle project, use the absolute path to that directory. Keep Maven Central for Gson and the runtime dependency JOML.
-
-```kotlin
-repositories {
-    maven { url = uri("/path/to/player-model/library/build/repository") }
-    mavenCentral()
-}
-
-dependencies {
-    implementation("io.github.toxicity188:playermodel:2.0.0-SNAPSHOT")
-}
-```
-
-For Maven, add the local repository under `<project>` and use the [Maven dependency](../README.md#maven). Replace the example URI with your own and set the dependency version to `2.0.0-SNAPSHOT`.
-
-```xml
-<repositories>
-    <repository>
-        <id>playermodel-local</id>
-        <url>file:///path/to/player-model/library/build/repository</url>
-    </repository>
-</repositories>
-```
+Add [PlayerModel 2.0.0 from Maven Central](../README.md#installation) to your project. Use the same version when building the resource pack and creating items at runtime.
 
 ## Compile once and encode a player
 

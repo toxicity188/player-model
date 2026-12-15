@@ -18,7 +18,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.toxicity188:playermodel:2.0.0-SNAPSHOT")
+    implementation("io.github.toxicity188:playermodel:2.0.0")
 }
 ```
 
@@ -41,6 +41,6 @@ Run `bash gradlew applyLicenses` for project-owned Java sources and review the d
    | `SIGNING_KEY` | ASCII-armored PGP private key, including the delimiter lines and line breaks |
    | `SIGNING_PASSWORD` | Passphrase for that key |
 
-2. Set `project_version` in `gradle.properties`, update the examples and pass the checks above. Publish a GitHub Release on the tested commit. Use the exact stable version as its tag, for example `1.0.0` without a `v` prefix. Drafts, prereleases and tag pushes alone do not publish packages.
+2. Set `project_version` in `gradle.properties`, update the examples and pass the checks above. Publish a GitHub Release on the tested commit. Use the exact stable version as its tag, for example `2.0.0` without a `v` prefix. Drafts, prereleases and tag pushes alone do not publish packages.
 3. Monitor [Publish release](../.github/workflows/release.yml). After the tag check and [build](../.github/workflows/build.yml), two independent jobs publish the same library coordinates. Central signs the binary, sources, Javadoc, POM and module metadata in memory. GitHub Packages uses the automatic `GITHUB_TOKEN` with `packages: write`. No separate publishing token is required.
 4. If one job fails, check its registry for an accepted or pending deployment before retrying. Use **Re-run failed jobs** to avoid repeating the successful upload. Never overwrite a released version.

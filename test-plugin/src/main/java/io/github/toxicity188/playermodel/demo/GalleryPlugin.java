@@ -295,6 +295,10 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         if (!rpgScene(action) && !Set.of(
             "gallery",
             "rpg",
+            "rpg_dusk",
+            "rpg_dye",
+            "rpg_trim",
+            "rpg_slim",
             "overlays",
             "skins",
             "reference",
@@ -355,6 +359,10 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         var base = new Location(world, 0, 100, 0);
         var scenes = switch (action) {
             case "gallery", "rpg" -> RPG;
+            case "rpg_dusk", "rpg_dye", "rpg_trim", "rpg_slim" -> {
+                var suffix = action.substring(3);
+                yield RPG.stream().map(name -> name + suffix).toList();
+            }
             case "skins" -> List.of("classic", "slim", "steve", "alex");
             case "overlays" -> List.of("steve", "bare");
             case "materials" -> List.of("iron", "diamond", "netherite", "gold");
@@ -385,7 +393,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             for (var slot : EquipmentSlot.values()) {
                 equipment.put(slot, model.equipment(EquipmentData.of(asset, slot)));
             }
-            closeReference = Reference.animate(player, base, action, compose(steve, equipment), getLogger());
+            var skin = action.contains("_slim_") ? alex : steve;
+            closeReference = Reference.animate(player, base, action, compose(skin, equipment), getLogger());
             return;
         } else {
             for (int i = 0; i < scenes.size(); i++) {

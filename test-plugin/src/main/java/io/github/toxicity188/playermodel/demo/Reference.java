@@ -57,7 +57,7 @@ final class Reference {
         var steve = BetterModel.limb("steve").orElseThrow();
         var bindings = new EnumMap<PlayerLimb, BoneName>(PlayerLimb.class);
         var groups = bind(steve.rendererGroups(), parts, bindings);
-        var animation = scene.substring(scene.indexOf('_') + 1);
+        var animation = scene.substring(scene.lastIndexOf('_') + 1);
         var animations = steve.animations();
         boolean roll = animation.equals("roll");
         if (!roll) {

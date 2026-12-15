@@ -69,9 +69,11 @@ public final class Outfit {
 
 Use zero or one skin and at most one selection per slot from the same build. Input order is immaterial. Omit a layer or pass `CompiledParts.EMPTY` to hide it. Compose the original inputs again after an edit. Duplicate slots, mixed builds and nested composites throw `IllegalArgumentException`. Skin pixels are encoded only by `skin(...)`.
 
-The 1.0.0 public record constructor is gone. Obtain snapshots from the compiler. The immutable maps `parts()` and `wings()` follow enum order. A missing limb returns null. Clear obsolete displays when an attachment disappears, including both wings after removing elytra.
+The immutable maps `parts()` and `wings()` follow enum order. A missing limb returns null. Clear obsolete displays when an attachment disappears, including both wings after removing elytra.
 
 ## Position the joints
+
+![Ranger mid-stride with bent elbows and knees in Minecraft](images/joints.png)
 
 Use `FIXED` for the reference pose. At yaw zero the player faces world +Z. With feet at the origin, convert [Blockbench pivots](custom-equipment.md#authoring-and-coordinates) to blocks using `(-x, y, -z) / 16`. All twelve `PlayerLimb` pivots have Z zero. Place each item at `(-limb.x() / 16, limb.y() / 16, 0)` with unit scale and no extra rest rotation.
 
