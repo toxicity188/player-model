@@ -12,6 +12,7 @@ import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
+import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import kr.toxicity.model.api.animation.AnimationIterator;
@@ -27,6 +28,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -38,14 +40,19 @@ final class Preview {
     private final Set<EquipmentSlot> editedSinceRequest = EnumSet.noneOf(EquipmentSlot.class);
     private String animation;
     private String skin;
+    private CompiledParts body;
+    private final Map<EquipmentSlot, CompiledParts> selected = new EnumMap<>(EquipmentSlot.class);
     private String capeName = "-";
     private ModelData cape;
+    private boolean shifted;
     private ItemStack head;
     private int revision;
 
     Preview(Player player, ModelRenderer renderer, PlayerAssets assets) {
         this.assets = assets;
-        animations = renderer.animations().keySet();
+        var names = new HashSet<>(renderer.animations().keySet());
+        names.remove("cape_rest");
+        animations = Set.copyOf(names);
         var position = player.getLocation();
         if (player.getGameMode() == GameMode.SPECTATOR) position.add(0, player.getEyeHeight() - 1, 0);
         position.setPitch(0);
@@ -83,15 +90,37 @@ final class Preview {
         stop();
         revision++;
         skin = "classic";
-        PlayerTag.replace(tracker, null, assets.skin("file:classic", SkinType.CLASSIC), false);
-        if (cape != null) cape("-", null);
-        for (var slot : EquipmentSlot.values()) unequip(slot);
+        body = assets.skin("file:classic", SkinType.CLASSIC);
+        head = null;
+        cape = null;
+        capeName = "-";
+        equipment.clear();
+        selected.clear();
+        refresh();
+    }
+
+    private void refresh() {
+        var layers = new CompiledParts[selected.size() + 1];
+        var glint = EnumSet.noneOf(PlayerLimb.class);
+        layers[0] = body;
+        int index = 1;
+        for (var entry : selected.entrySet()) {
+            layers[index++] = entry.getValue();
+            if (equipment.get(entry.getKey()).glint()) glint.addAll(entry.getValue().parts().keySet());
+        }
+        var chest = equipment.get(EquipmentSlot.CHEST);
+        PlayerTag.replace(tracker, CompiledParts.compose(layers), glint, chest != null && chest.glint(), head, cape, chest != null);
+        // BetterModel 3.8.0 sends an idle item's new offset only on a keyframe.
+        boolean offset = cape != null && chest != null;
+        if (shifted != offset && !"flutter".equals(animation)) tracker.animate("cape_rest");
+        shifted = offset;
     }
 
     void skin(String name, SkinType type) {
         var parts = assets.skin(name, type);
         revision++;
-        PlayerTag.replace(tracker, null, parts, false);
+        body = parts;
+        refresh();
         skin = name + "/" + type;
     }
 
@@ -108,15 +137,20 @@ final class Preview {
         revision++;
         capeName = data == null ? "-" : name;
         cape = data;
-        PlayerTag.cape(tracker, data, equipment.containsKey(EquipmentSlot.CHEST));
+        refresh();
+    }
+
+    private void requireAttachments() {
+        if (!tracker.name().equals("pm_player")) throw new IllegalArgumentException("/pmtest spawn pm_player");
     }
 
     void head(ItemStack item) {
-        requireSteve();
+        requireAttachments();
+        selected.remove(EquipmentSlot.HEAD);
         equipment.remove(EquipmentSlot.HEAD);
         editedSinceRequest.add(EquipmentSlot.HEAD);
         head = item;
-        PlayerTag.head(tracker, item);
+        refresh();
     }
 
     int requestSkin() {
@@ -130,20 +164,29 @@ final class Preview {
 
     void sync(PlayerState source, CompiledParts parts, boolean sync) {
         if (sync) {
-            if (source.head() != null && !editedSinceRequest.contains(EquipmentSlot.HEAD)) requireSteve();
-            var selected = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
+            if (source.head() != null && !editedSinceRequest.contains(EquipmentSlot.HEAD)) requireAttachments();
+            var resolved = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
             source.equipment().forEach((slot, worn) -> {
-                if (!editedSinceRequest.contains(slot)) selected.put(slot, assets.model().equipment(worn.data()));
+                if (editedSinceRequest.contains(slot)) return;
+                var value = assets.model().equipment(worn.data());
+                if (!value.wings().isEmpty()) requireAttachments();
+                resolved.put(slot, value);
             });
             for (var slot : EquipmentSlot.values()) {
                 if (editedSinceRequest.contains(slot)) continue;
                 var worn = source.equipment().get(slot);
-                if (slot == EquipmentSlot.HEAD && source.head() != null) head(source.head());
-                else if (worn == null) unequip(slot);
-                else apply(worn, selected.get(slot));
+                if (slot == EquipmentSlot.HEAD) head = source.head();
+                if (worn == null) {
+                    equipment.remove(slot);
+                    selected.remove(slot);
+                } else {
+                    equipment.put(slot, worn);
+                    selected.put(slot, resolved.get(slot));
+                }
             }
         }
-        PlayerTag.replace(tracker, null, parts, false);
+        body = parts;
+        refresh();
         skin = source.name() + (source.skin() == null ? "(UUID 기본)" : "");
     }
 
@@ -151,8 +194,8 @@ final class Preview {
         editedSinceRequest.add(slot);
         if (equipment.remove(slot) == null && (slot != EquipmentSlot.HEAD || head == null)) return;
         if (slot == EquipmentSlot.HEAD) head = null;
-        PlayerTag.replace(tracker, slot, CompiledParts.EMPTY, false);
-        if (slot == EquipmentSlot.CHEST && cape != null) PlayerTag.cape(tracker, cape, false);
+        selected.remove(slot);
+        refresh();
     }
 
     Worn worn(EquipmentSlot slot) {
@@ -171,7 +214,7 @@ final class Preview {
         if (slot == EquipmentSlot.HEAD && head != null && args[0].equals("glint")) {
             boolean glint = glint(value);
             head.editMeta(meta -> meta.setEnchantmentGlintOverride(glint));
-            PlayerTag.head(tracker, head);
+            refresh();
             editedSinceRequest.add(slot);
             return;
         }
@@ -207,11 +250,12 @@ final class Preview {
 
     private void apply(Worn worn, CompiledParts parts) {
         var slot = worn.data().slot();
-        PlayerTag.replace(tracker, slot, parts, worn.glint());
+        if (!parts.wings().isEmpty()) requireAttachments();
+        selected.put(slot, parts);
         editedSinceRequest.add(slot);
         equipment.put(slot, worn);
         if (slot == EquipmentSlot.HEAD) head = null;
-        if (slot == EquipmentSlot.CHEST && cape != null) PlayerTag.cape(tracker, cape, true);
+        refresh();
     }
 
     String info() {

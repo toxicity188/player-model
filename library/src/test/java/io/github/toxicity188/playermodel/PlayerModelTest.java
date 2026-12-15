@@ -33,6 +33,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -52,8 +53,12 @@ public class PlayerModelTest {
         var data = new StringBuilder();
         for (var model : List.of(MODEL, PlayerModel.builder().binaryOverlays(true).build())) {
             for (var type : SkinType.values()) {
+                // Recreate only the 1.0.0 key and overlay slice for the original UV digest.
                 model.skin(image, type).parts().forEach((limb, part) -> data.append(limb)
-                    .append(part.itemModel()).append(part.colors()).append(part.floats()).append(part.flags()));
+                    .append("playermodel:player/skin/")
+                    .append(type == SkinType.SLIM && limb.name().endsWith("ARM") ? "slim_" : "")
+                    .append(limb.name().toLowerCase(Locale.ROOT))
+                    .append(part.colors()).append(part.floats()).append(part.flags().subList(2, part.flags().size())));
             }
         }
         assertEquals(
@@ -124,7 +129,7 @@ public class PlayerModelTest {
             for (int i = 0; i < levels.size(); i++) image.setRGB(40, 8 + i, levels.get(i) << 24);
             var head = requireNonNull(model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD));
             if (binary) {
-                assertEquals(List.of(false, true, true, true, true, true, true), head.flags().subList(0, levels.size()));
+                assertEquals(List.of(false, true, true, true, true, true, true), head.flags().subList(2, 2 + levels.size()));
             } else {
                 assertEquals(List.of(0f, 0f, 0f, 1f, 1f, 2f, 2f), head.floats().subList(0, levels.size()));
             }
@@ -196,7 +201,7 @@ public class PlayerModelTest {
         assertEquals(0x111111, head.colors().get(64));
         assertEquals(0xABCDEF, head.colors().get(384));
         assertEquals(List.of(1f, 2f, 0f), head.floats().subList(0, 3));
-        assertTrue(head.flags().isEmpty());
+        assertEquals(List.of(true, false), head.flags());
         var slim = MODEL.skin(image, SkinType.SLIM, Set.of(SkinLayer.LEFT_SLEEVE));
         var slimHead = slim.part(PlayerLimb.HEAD);
         var slimArm = slim.part(PlayerLimb.LEFT_ARM);
@@ -213,7 +218,7 @@ public class PlayerModelTest {
         var binaryHead = binary.part(PlayerLimb.HEAD);
         assertNotNull(binaryHead);
         assertEquals("binary", binaryHead.itemModel().namespace());
-        assertEquals(List.of(true, true, false), binaryHead.flags().subList(0, 3));
+        assertEquals(List.of(true, true, false), binaryHead.flags().subList(2, 5));
         assertTrue(binaryHead.floats().isEmpty());
         assertThrows(UnsupportedOperationException.class, classic.parts()::clear);
     }

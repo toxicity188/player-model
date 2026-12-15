@@ -84,6 +84,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private final String version = System.getenv().getOrDefault("PLAYERMODEL_CLIENT", "26.4");
     private PlayerModel model;
     private PlayerModel baseline;
+    private CompiledParts baselineSkin;
     private CompiledParts classic;
     private CompiledParts slim;
     private CompiledParts bare;
@@ -129,6 +130,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             model = builder.build();
             var skin = ImageIO.read(new ByteArrayInputStream(resource("classic.png")));
             classic = model.skin(skin, SkinType.CLASSIC);
+            baselineSkin = baseline.skin(skin, SkinType.CLASSIC);
             slim = model.skin(ImageIO.read(new ByteArrayInputStream(resource("slim.png"))), SkinType.SLIM);
             try (var jar = new ZipFile(local.toFile())) {
                 var wide = playerSkin(jar, "wide/steve");
@@ -383,9 +385,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             for (var slot : EquipmentSlot.values()) {
                 equipment.put(slot, model.equipment(EquipmentData.of(asset, slot)));
             }
-            closeReference = Reference.animate(player, base, action, steve, equipment, getLogger());
-            int pairs = equipment.values().stream().mapToInt(parts -> parts.parts().size()).sum();
-            getLogger().info("Gallery tracker " + current + " pairs " + pairs);
+            closeReference = Reference.animate(player, base, action, compose(steve, equipment), getLogger());
             return;
         } else {
             for (int i = 0; i < scenes.size(); i++) {
@@ -435,7 +435,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         var asset = ResourceKey.of("rpg", parts[0]);
         var mode = parts.length == 1 ? "default" : parts[1];
         boolean bent = mode.equals("joint");
-        render(base, mode.equals("slim") ? alex : steve, bent, false);
+        var equipment = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
         for (var slot : EquipmentSlot.values()) {
             if (only != null && only != slot) continue;
             var data = EquipmentData.builder().asset(asset).slot(slot);
@@ -446,8 +446,9 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 case "gold" -> data.texture(DUSK).trim(FILIGREE, GOLD);
                 case "darker" -> data.texture(GOLD).trim(FILIGREE, GOLD);
             }
-            render(base, model.equipment(data.build()), bent, mode.equals("glint") && slot == EquipmentSlot.CHEST);
+            equipment.put(slot, model.equipment(data.build()));
         }
+        render(base, mode.equals("slim") ? alex : steve, equipment, bent, mode.equals("glint"));
     }
 
     private void show(Player player, Location base, String scene) {
@@ -488,17 +489,21 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             default -> steve;
         };
         boolean bent = scene.equals("joint");
-        render(base, skin, bent, false);
         if (scene.startsWith("rotation_")) {
             var source = scene.equals("rotation_xyz") ? model : baseline;
             var crest = EquipmentData.builder().asset(ResourceKey.parse("example:crest"))
                 .slot(EquipmentSlot.HEAD).color(0xE62735).build();
             var context = scene.equals("rotation_left")
                 ? ItemDisplay.ItemDisplayTransform.THIRDPERSON_LEFTHAND : ItemDisplay.ItemDisplayTransform.FIXED;
-            render(base, source.equipment(crest), false, false, context);
+            var body = source == baseline ? baselineSkin : skin;
+            render(base, CompiledParts.compose(body, source.equipment(crest)), false, CompiledParts.EMPTY, context);
             return;
         }
-        if (Set.of("classic", "slim", "bare", "steve", "alex", "joint", "empty").contains(scene)) return;
+        var plain = Set.of("classic", "slim", "bare", "steve", "alex", "joint", "empty");
+        if (plain.contains(scene) || Set.of("pumpkin", "skull", "folded", "spread").contains(scene)) {
+            render(base, skin, bent, CompiledParts.EMPTY, ItemDisplay.ItemDisplayTransform.FIXED);
+            if (plain.contains(scene)) return;
+        }
         if (scene.equals("pumpkin") || scene.equals("skull")) {
             boolean skull = scene.equals("skull");
             display(
@@ -524,6 +529,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             });
             return;
         }
+        var equipment = new EnumMap<EquipmentSlot, CompiledParts>(EquipmentSlot.class);
         var asset = switch (scene) {
             case "red", "blue" -> "leather";
             case "sentry", "glint" -> "netherite";
@@ -539,19 +545,39 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 case "sentry", "glint" -> data.trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"));
                 case "spire" -> data.trim(ResourceKey.parse("spire"), ResourceKey.parse("redstone"));
             }
-            render(base, model.equipment(data.build()), bent, scene.equals("glint") && slot == EquipmentSlot.CHEST);
+            equipment.put(slot, model.equipment(data.build()));
         }
+        render(base, skin, equipment, bent, scene.equals("glint"));
     }
 
-    private void render(Location base, CompiledParts parts, boolean bent, boolean glint) {
-        render(base, parts, bent, glint, ItemDisplay.ItemDisplayTransform.FIXED);
+    private static CompiledParts compose(CompiledParts skin, EnumMap<EquipmentSlot, CompiledParts> equipment) {
+        var layers = new ArrayList<>(equipment.values());
+        layers.add(skin);
+        return CompiledParts.compose(layers.toArray(CompiledParts[]::new));
     }
 
-    private void render(Location base, CompiledParts parts, boolean bent, boolean glint, ItemDisplay.ItemDisplayTransform context) {
+    private void render(
+        Location base,
+        CompiledParts skin,
+        EnumMap<EquipmentSlot, CompiledParts> equipment,
+        boolean bent,
+        boolean glint
+    ) {
+        var enchanted = glint ? equipment.get(EquipmentSlot.CHEST) : CompiledParts.EMPTY;
+        render(base, compose(skin, equipment), bent, enchanted, ItemDisplay.ItemDisplayTransform.FIXED);
+    }
+
+    private void render(
+        Location base,
+        CompiledParts parts,
+        boolean bent,
+        CompiledParts enchanted,
+        ItemDisplay.ItemDisplayTransform context
+    ) {
         parts.parts().forEach((limb, data) -> {
             var rotation = new Quaternionf();
             if (bent && limb.name().contains("FORE")) rotation.rotateX(limb.name().endsWith("ARM") ? -1.5707964f : 1.5707964f);
-            display(base.clone().add(-limb.x() / 16, limb.y() / 16, 0), item(data, glint), rotation, context);
+            display(base.clone().add(-limb.x() / 16, limb.y() / 16, 0), item(data, enchanted.part(limb) != null), rotation, context);
         });
     }
 

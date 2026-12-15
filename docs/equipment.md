@@ -97,10 +97,10 @@ Dye accepts `0x000000` through `0xFFFFFF` and replaces every dyeable layer's def
 | Unknown asset or slot | `equipment` throws `IllegalArgumentException`. `findEquipment` returns `null`. |
 | Invalid variant, pattern or palette on a known pair | Both methods throw `IllegalArgumentException`. |
 | Valid selection with no geometry at a joint | `part(limb)` returns `null`. |
-| Player removes equipment | Replace that slot with `CompiledParts.EMPTY` and remove its previous attachments. |
+| Player removes equipment | Omit the slot or pass `CompiledParts.EMPTY` when recomposing. |
 
 Vanilla `HEAD` covers the head. `CHEST` armor covers chest, waist and upper arms. `LEGS` covers the hip and both segments of each leg. `FEET` covers both lower legs. The vanilla armor preset has no forearm parts. `minecraft:elytra` uses `CHEST` and returns [wings](runtime-integration.md#wings-and-capes).
 
-**Keep slots independent.** Leggings and boots can both occupy `LEFT_FORELEG`. A map keyed by limb alone loses one layer. Keep distinct attachments for the skin and each slot, and clear only the affected slot.
+Keep one cached selection per slot. Pass the skin and all occupied slots to [CompiledParts.compose](runtime-integration.md#keep-overlapping-attachments). The result contains a single `LEFT_FORELEG` item even when both leggings and boots cover it.
 
 [All guides](README.md)

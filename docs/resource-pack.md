@@ -41,6 +41,7 @@ public final class PackWriter {
 
 The default namespace is `playermodel`. A logical input key such as `example:knight` identifies equipment. The generated `ModelData.itemModel()` identifies the item definition to apply. Keep the distinction when storing player choices.
 
+- Each limb has one `player/limb/<limb>` item definition. Classic and slim arms share a key. A skin condition and one condition per available slot select independent children of a composite. Disabled branches use `minecraft:empty`. Adding a material adds cases only to the affected selectors. The cape and two optional wing items have separate keys.
 - Default item definitions live under `assets/<namespace>/items/player/`. Models and textures live under `models/item/` and `textures/item/` in the same namespace.
 - `obfuscate(true)` uses short sequential names. Each build starts separate texture, model and item sequences at `a`. Obfuscation shortens paths and offers no access control.
 - `naming(mapper)` supplies one function for all three kinds. `naming(textures, models, items)` supplies them independently in that order. Either overrides `obfuscate`. Use the same allocators as the enclosing pack if you share its namespace.

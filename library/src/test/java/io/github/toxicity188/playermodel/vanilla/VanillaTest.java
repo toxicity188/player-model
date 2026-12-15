@@ -16,9 +16,11 @@ import io.github.toxicity188.playermodel.PlayerModelTest;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -80,7 +82,7 @@ class VanillaTest {
         var model = builder.build();
         PlayerModelTest.closed(model);
         // Original skin and armor JSON presets, including both foreleg textures.
-        var expected = "4ac758a29959de54819228dd275a10f4171ab4a0048dfc5fc4c593cc899ca137";
+        var expected = "259f6410d926232db42fa75ed2f8e606d4d95b20e4105879c58c124927506ca8";
         assertEquals(expected, PlayerModelTest.flatFingerprint(model));
         assertEquals(expected, PlayerModelTest.flatFingerprint(PlayerModel.builder().omitMinecraftNamespace(false)
             .vanillaAssets(legacy).build()));
@@ -90,6 +92,48 @@ class VanillaTest {
         var legs = model.equipment(request.slot(EquipmentSlot.LEGS).build());
         assertNotNull(legs.part(PlayerLimb.LEFT_FORELEG));
         assertNull(legs.part(PlayerLimb.CHEST));
+        var boots = model.equipment(request.slot(EquipmentSlot.FEET).color(0xDECAFE).build());
+        var skin = model.skin(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), SkinType.SLIM);
+        var shin = PlayerLimb.LEFT_FORELEG;
+        var dressed = CompiledParts.compose(boots, skin, legs);
+        var part = requireNonNull(dressed.part(shin));
+        assertEquals(12, dressed.parts().size());
+        assertSame(skin.part(PlayerLimb.HEAD), dressed.part(PlayerLimb.HEAD));
+        assertEquals(requireNonNull(legs.part(shin)).itemModel(), part.itemModel());
+        assertEquals(requireNonNull(boots.part(shin)).itemModel(), part.itemModel());
+        assertEquals(requireNonNull(skin.part(shin)).itemModel(), part.itemModel());
+        assertEquals(List.of(true, true, true, true), part.flags());
+        assertEquals(List.of("test:nested/suit", "", "", "test:nested/suit"), part.strings());
+        assertEquals(0xDECAFE, part.colors().get(9));
+        assertEquals(requireNonNull(legs.part(shin)).colors(), part.colors().subList(0, 9));
+        assertEquals(CompiledParts.compose(skin, legs, boots).parts(), dressed.parts());
+        assertEquals(List.of(false, false, true, true), requireNonNull(CompiledParts.compose(legs, boots).part(shin)).flags());
+        var cleared = requireNonNull(CompiledParts.compose(skin, boots, CompiledParts.EMPTY).part(shin));
+        assertEquals(List.of(true, true, false, true), cleared.flags());
+        assertEquals(List.of("", "", "", "test:nested/suit"), cleared.strings());
+        assertEquals(part.itemModel(), cleared.itemModel());
+        assertEquals(part.colors().subList(9, part.colors().size()), cleared.colors().subList(9, cleared.colors().size()));
+        assertSame(skin, CompiledParts.compose(skin, CompiledParts.EMPTY));
+        assertThrows(IllegalArgumentException.class, () -> CompiledParts.compose(legs, legs));
+        assertThrows(IllegalArgumentException.class, () -> CompiledParts.compose(skin, skin));
+        assertThrows(IllegalArgumentException.class, () -> CompiledParts.compose(dressed, boots));
+        var other = builder.build().equipment(request.build());
+        assertThrows(IllegalArgumentException.class, () -> CompiledParts.compose(skin, other));
+        var layers = model.resources().stream().filter(file -> file.path().endsWith("/limb/left_foreleg.json"))
+            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models"))
+            .findFirst().orElseThrow();
+        assertEquals(3, layers.size());
+        for (int i = 0; i < layers.size(); i++) {
+            var gate = layers.get(i).getAsJsonObject();
+            assertEquals("minecraft:condition", gate.get("type").getAsString());
+            assertEquals(i == 0 ? 0 : i + 1, gate.get("index").getAsInt());
+            assertEquals("minecraft:empty", gate.getAsJsonObject("on_false").get("type").getAsString());
+            if (i == 0) continue;
+            var selector = gate.getAsJsonObject("on_true");
+            assertEquals("minecraft:select", selector.get("type").getAsString());
+            assertEquals(3 * (i - 1), selector.get("index").getAsInt());
+            assertEquals(1, selector.getAsJsonArray("cases").size());
+        }
         var dyed = request.slot(EquipmentSlot.CHEST).color(0xABCDEF).trim(ResourceKey.parse("test:border"), ResourceKey.parse("test:pink"));
         var chest = model.equipment(dyed.build()).part(PlayerLimb.CHEST);
         assertNotNull(chest);
@@ -188,6 +232,7 @@ class VanillaTest {
                 .filter(file -> file.path().equals("assets/minecraft/items/" + head.itemModel().path() + ".json"))
                 .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model"))
                 .findFirst().orElseThrow();
+            item = item.getAsJsonArray("models").get(1).getAsJsonObject().getAsJsonObject("on_true");
             var branch = item.getAsJsonArray("cases").get(0).getAsJsonObject();
             var models = branch.getAsJsonObject("model").getAsJsonArray("models");
             for (var selector : List.of(item, models.get(0).getAsJsonObject(), models.get(1).getAsJsonObject())) {

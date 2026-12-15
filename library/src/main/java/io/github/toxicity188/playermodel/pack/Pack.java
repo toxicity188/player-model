@@ -115,6 +115,16 @@ public final class Pack {
         return object("type", minecraft("composite"), "models", models);
     }
 
+    public JsonObject condition(int flag, JsonObject visible, JsonObject hidden) {
+        return object(
+            "type", minecraft("condition"),
+            "property", minecraft("custom_model_data"),
+            "index", flag,
+            "on_true", visible,
+            "on_false", hidden
+        );
+    }
+
     public JsonObject empty() {
         return object("type", minecraft("empty"));
     }
@@ -167,8 +177,12 @@ public final class Pack {
         return write("textures", path, ".png", png).format(omitMinecraftNamespace);
     }
 
-    public ResourceKey item(String name, JsonObject model) {
-        return write("items", mapped(naming.items, name), ".json", encode(object("model", model)));
+    public ResourceKey itemKey(String name) {
+        return ResourceKey.of(namespace, mapped(naming.items, name));
+    }
+
+    public void item(ResourceKey key, JsonObject model) {
+        write("items", key.path(), ".json", encode(object("model", model)));
     }
 
     public String model(JsonArray elements, JsonObject textures, List<Double> rotation) {

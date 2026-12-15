@@ -10,6 +10,7 @@ import com.google.gson.GsonBuilder;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
@@ -23,6 +24,7 @@ import java.io.OutputStream;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 public final class Consumer {
@@ -38,7 +40,7 @@ public final class Consumer {
             .build();
         var head = model.skin(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), SkinType.SLIM)
             .part(PlayerLimb.HEAD);
-        if (head == null || head.colors().size() != 768) throw new AssertionError("Incorrect head");
+        if (head == null || head.colors().size() != 777) throw new AssertionError("Incorrect head");
         var cape = model.cape(new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB));
         if (cape.colors().size() != 372 || !cape.itemModel().namespace().equals("consumer")) {
             throw new AssertionError("Incorrect cape");
@@ -75,9 +77,12 @@ public final class Consumer {
         if (leggings == null || leggings.parts().size() != 5) throw new AssertionError("Incomplete leggings");
         var boots = armor.equipment(EquipmentData.of(suit, EquipmentSlot.FEET));
         var shin = PlayerLimb.LEFT_FORELEG;
-        if (leggings.part(shin) == null || boots.part(shin) == null
-            || leggings.part(shin).itemModel().equals(boots.part(shin).itemModel())) {
-            throw new AssertionError("Missing independent foreleg layers");
+        var skin = armor.skin(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB), SkinType.CLASSIC);
+        var dressed = CompiledParts.compose(skin, leggings, boots);
+        var leg = dressed.part(shin);
+        if (leg == null || !leg.itemModel().equals(skin.part(shin).itemModel())
+            || !leg.flags().equals(List.of(true, false, true, true))) {
+            throw new AssertionError("Missing composite foreleg layers");
         }
         if (args.length == 2) {
             try (var http = HttpClient.newHttpClient()) {

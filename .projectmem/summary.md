@@ -1,12 +1,14 @@
 # projectmem - player-model
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-15_
 
 ## Project purpose
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
 
 ## Recent issues
 - [OPEN] #0041 User reports /bm play pm_player twist invisible after /pmtest pack. Investigate BetterModel player tracker vs preview source binding. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerTag.java] (open)
+- [DONE] #0052 Single original cape bone received the chest offset but BetterModel 3.8.0 did not send idle transform. CapeComparison.java:46 failed. (fixed)
+- [DONE] #0051 Composite migration breaks legacy selector, CMD and display assertions. Initial compile missing Locale import in Skins. (fixed)
 - [DONE] #0050 Pre-release README build badge and GitHub Actions workflow URL both return HTTP 404 for public requests. Avoid a broken badge or implying remote CI passed. [README.md:8] (fixed)
 - [DONE] #0049 Pre-release docs audit found PlayerModel.cape Javadoc @since 1.1.0 differs from project_version=1.0.0. Verify coverage of version tags against local artifact. [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java:140] (fixed)
 - [DONE] #0048 Explicit glint=true on native skeleton skull produced no visible difference in MCTest at y=170. Test HEAD on a compiled helmet and document client special rendering. [verification/CapeComparison.java] (fixed)
@@ -15,13 +17,10 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - [DONE] #0045 Legacy steve DummyTracker renders the supplied skin without cape in old-back.png. Check Profiled.skinParts and ModelProfileSkin. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/Reference.java] (fixed)
 - [DONE] #0044 Verify migration of all 13 BetterModel tags, including missing cape and overlapping equipment by slot. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerTag.java] (fixed)
 - [DONE] #0043 Vanniktech plainJavadocJar bypasses tasks.withType<Jar>(). META-INF/LICENSE and NOTICE are missing from the local Javadoc JAR. [library/build.gradle.kts] (fixed)
-- [DONE] #0042 Vanniktech JavaLibrary(JavadocJar.Javadoc()) publishes the Javadoc JAR but the generated .module lacks javadocElements, losing the previous Gradle documentation variant. [library/build.gradle.kts] (fixed)
-- [DONE] #0040 BetterModel 3.8.0 BetterModelEventBusImpl.BusManager.invoke removes throwing listeners. Duplicate ModelAssetsEvent IDs must not escape handler or break later reloads. [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PackBridge.java] (fixed)
-- ...and 39 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 41 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...3 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Replace built-in preset lookups with package-private Java skin UV layouts and armor geometry. Keep DynamicUV face order, ArmorModel inner/outer order, asymmetric pivots and UVs, and original integer versus decimal JSON numbers. Build fresh output per compilation.
+- ...4 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Compile armor from limb and wing Geometry, ordered Texture layers and optional TrimTexture masks. Index overrides by asset, slot and face texture number. Keep CMD strings 0 and 1 and add string 2 only for registered variants. Reserve BBModel texture names trim.<index>.<pattern>.png in the asset...
 - Use BetterModel 3.8.0 steve roll in the test plugin only. Create a separate ModelRenderer with the original bone hierarchy and animations, attach PlayerModel skin and armor to a single DummyTracker, and compare joint positions during motion.
 - After user approval, remove synthetic gallery skin and old knight demos. Use Blockbench Java Wide and Slim templates in classic, slim and skins, local client Steve/Alex for portraits, and Steve with and without overlays. Keep library regression tests.
@@ -36,9 +35,9 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Use BetterModel 3.8.0 public ModelAssetsEvent (PLAYER) and reload events for /pmtest. Keep the manual gallery independent. Bind 12 skin, 48 slot and two wing tags to cached items by RenderSource identity, refreshed with TrackerUpdateAction.itemMapping().
 - Use one Vanniktech 0.37.0 Java publication in library for verification, Maven Central and GitHub Packages. Keep Gson API, JOML runtime and annotations compile-only. Isolate release targets in separate jobs and enable signing for Central only. [library/build.gradle.kts]
 - Keep cape independent of PlayerLimb and Wing. Encode 372 RGB colors from 64x32 or 64x64. BetterModel owns cape visibility, download and offsets. Use the 3.8.0 steve renderer copy with slot children in tests only.
+- Use one limb item with a skin gate, slim gate, independent per-limb slot gates, selectors and nonoverlapping dye/trim prefixes before pixel colors. Keep cape and wings separate. Target 2.0.0-SNAPSHOT for incompatible changes.
 
 ## Notes
-- Final RPG verification: 24 tests, Javadoc and both Java 21 consumers passed. MCTest 26.4 took 196 PNGs across 62 scenes with one pack load, SHA-1 872f017ed0488c6fa5341d9552e6d099572bc1fd. Each of 12 animated scenes moved all 12 bones with zero paired layer delta. See verification/REPORT.md and...
 - New feature: Add test model [test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java]
 - New feature: Add DisplayContext API [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java]
 - BetterModel 3.8.0 /pmtest passed 34 Gradle tests and MCTest 26.4 integration with 62 stable display UUIDs, zero after removal, external nested equipment, failed reload recovery and restored SHA-1 563908821f9ef0322dd09ec017b79e18e96278d2. See verification/REPORT.md and...
@@ -48,6 +47,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - New feature: Add license header [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java]
 - gotcha: PlayerModel.cape is present in the local 1.0.0 verification JAR but its Javadoc says @since 1.1.0. Document checkout behavior separately from released availability. [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java:140]
 - English developer guides cover 9 topics. Gallery commands moved to verification/gallery.md. Verified 13 Java examples on JDK 21.0.8, offline examples, 251 local references, 4 badge SVGs and 35 tests with client JARs. Update pre-release and local build badges when published. [docs/README.md]
+- 2.0.0-SNAPSHOT composite verification in verification/REPORT.md. 35 tests, 13 Java examples, metadata/POM and Shadow consumers passed. MCTest steve 15 displays, pm_player 16, 15 baseline crops identical. Use the new pm_player.bbmodel in existing test directories.
 
 ## Key files
 - `1.21.4`

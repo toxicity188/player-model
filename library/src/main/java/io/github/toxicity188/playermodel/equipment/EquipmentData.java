@@ -58,7 +58,7 @@ public record EquipmentData(
     /**
      * Validates the selection without looking up compiled assets.
      *
-     * @param slot independent display slot
+     * @param slot independently selectable equipment slot
      * @param asset logical equipment identifier
      * @param color unsigned RGB dye or null for layer defaults
      * @param pattern trim pattern or null for no trim

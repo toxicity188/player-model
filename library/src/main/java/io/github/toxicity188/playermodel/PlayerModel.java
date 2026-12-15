@@ -46,7 +46,9 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
- * Thread-safe compiled pack and runtime item data. Each {@link PlayerLimb} uses a separate display.
+ * Thread-safe compiled pack and runtime item data. Each {@link PlayerLimb} uses one composite item.
+ * Cache the skin and each equipment selection from this build. Call
+ * {@link CompiledParts#compose(CompiledParts...)} when any layer changes.
  * <pre>{@code
  * var model = PlayerModel.builder().namespace("example").build();
  * var head = model.skin(image, SkinType.CLASSIC).part(PlayerLimb.HEAD);
@@ -76,7 +78,7 @@ public final class PlayerModel {
         for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data);
         builder.materials.forEach(input -> input.accept(compiler));
         equipment = new Equipment(compiler);
-        skins = new Skins(pack, builder.binary);
+        skins = new Skins(pack, builder.binary, compiler, equipment.layouts());
         resources = pack.resources();
     }
 

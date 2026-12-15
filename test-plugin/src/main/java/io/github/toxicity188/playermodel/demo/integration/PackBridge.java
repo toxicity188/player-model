@@ -162,8 +162,7 @@ final class PackBridge {
         var models = new HashMap<String, ModelRenderer>();
         for (var rig : assets.rigs()) {
             var renderer = BetterModel.limb(rig.name()).orElseThrow(() -> new IOException("Missing rig " + rig));
-            PlayerTag.verify(renderer);
-            models.put(rig.name(), renderer);
+            models.put(rig.name(), PlayerTag.bind(rig.name(), renderer));
         }
         if (models.putIfAbsent("pm_steve", PlayerTag.steve()) != null) throw new IOException("Reserved rig pm_steve");
         var entries = new HashMap<String, byte[]>();

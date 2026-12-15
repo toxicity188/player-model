@@ -9,18 +9,20 @@ package io.github.toxicity188.playermodel.skin;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.toxicity188.playermodel.equipment.Equipment;
 import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.Layout;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.Pack;
-import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinPreset.Face;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -44,17 +46,35 @@ public final class Skins {
     private final Part cape;
     private final boolean binary;
 
-    public Skins(Pack pack, boolean binary) {
+    private final Map<PlayerLimb, Layout> layouts;
+
+    public Skins(Pack pack, boolean binary, Equipment.Compiler compiler, Map<PlayerLimb, Layout> layouts) {
+        this.layouts = layouts;
         this.binary = binary;
         var cache = new Models(pack, binary);
         for (var limb : PlayerLimb.values()) {
             var preset = SkinPreset.of(limb, SkinType.CLASSIC);
             var narrow = SkinPreset.of(limb, SkinType.SLIM);
-            var normal = compile(cache, limb, limb.name(), preset);
-            classic.put(limb, normal);
-            slim.put(limb, narrow.equals(preset) ? normal : compile(cache, limb, "SLIM_" + limb, narrow));
+            var layout = layouts.get(limb);
+            var normal = new JsonArray();
+            classic.put(limb, compile(cache, limb, layout, preset, normal));
+            var skin = pack.composite(normal);
+            if (narrow.equals(preset)) {
+                slim.put(limb, classic.get(limb));
+            } else {
+                var thin = new JsonArray();
+                slim.put(limb, compile(cache, limb, layout, narrow, thin));
+                skin = pack.condition(Layout.SLIM, pack.composite(thin), skin);
+            }
+            var layers = new JsonArray();
+            layers.add(pack.condition(Layout.SKIN, skin, pack.empty()));
+            compiler.append(limb, layers);
+            pack.item(layout.key(), pack.composite(layers));
         }
-        cape = compile(cache, null, "cape", SkinPreset.CAPE);
+        var models = new JsonArray();
+        var attachment = new Layout(pack.itemKey("skin/cape"), Map.of(), 0);
+        cape = compile(cache, null, attachment, SkinPreset.CAPE, models);
+        pack.item(attachment.key(), pack.composite(models));
     }
 
     private static String pixel(Pack pack, int argb) {
@@ -64,7 +84,7 @@ public final class Skins {
     }
 
     private record Part(
-        ResourceKey key,
+        Layout layout,
         int[] pixels,
         int base
     ) {}
@@ -94,7 +114,7 @@ public final class Skins {
         private final Pack pack;
         private final JsonObject white;
         private final JsonObject translucent;
-        private final Map<List<Pixel>, JsonObject> bases = new HashMap<>();
+        private final Map<List<Pixel>, String> bases = new HashMap<>();
         private final Map<Pixel, Overlay> overlays = new HashMap<>();
 
         private Models(Pack pack, boolean binary) {
@@ -105,14 +125,15 @@ public final class Skins {
             translucent = binary ? white : object("0", half, "particle", half);
         }
 
-        private JsonObject base(List<Pixel> pixels) {
-            var elements = new JsonArray(pixels.size());
+        private JsonObject base(List<Pixel> pixels, int offset) {
+            var id = bases.computeIfAbsent(pixels, surface -> {
+                var elements = new JsonArray(surface.size());
+                for (int i = 0; i < surface.size(); i++) elements.add(surface.get(i).element(i));
+                return pack.model(elements, white, List.of());
+            });
             var tints = new JsonArray(pixels.size());
-            for (int i = 0; i < pixels.size(); i++) {
-                elements.add(pixels.get(i).element(i));
-                tints.add(pack.tint(i));
-            }
-            return pack.reference(pack.model(elements, white, List.of()), tints);
+            for (int i = 0; i < pixels.size(); i++) tints.add(pack.tint(offset + i));
+            return pack.reference(id, tints);
         }
 
         private Overlay overlay(Pixel pixel) {
@@ -124,14 +145,19 @@ public final class Skins {
         }
     }
 
-    private Part compile(Models cache, @Nullable PlayerLimb limb, String name, SkinPreset preset) {
+    private Part compile(
+        Models cache,
+        @Nullable PlayerLimb limb,
+        Layout layout,
+        SkinPreset preset,
+        JsonArray models
+    ) {
         var pack = cache.pack;
         boolean head = limb == PlayerLimb.HEAD;
         boolean torso = limb != null && limb.layer() == SkinLayer.JACKET;
         int width = preset.width();
         int height = preset.height();
         int depth = preset.depth();
-        var models = new JsonArray();
         var pixels = new ArrayList<Integer>();
         int base = 0;
         for (int layer = 0; layer < (preset.overlay() == null ? 1 : 2); layer++) {
@@ -183,13 +209,12 @@ public final class Skins {
                             surface.add(pixel);
                         } else {
                             var overlay = cache.overlays.computeIfAbsent(pixel, cache::overlay);
-                            var opaque = pack.reference(overlay.opaque, index);
+                            var opaque = pack.reference(overlay.opaque, layout.colors() + index);
                             if (binary) {
-                                models.add(object("type", pack.minecraft("condition"), "property", pack.minecraft("custom_model_data"),
-                                    "index", index - base, "on_true", opaque, "on_false", pack.empty()));
+                                models.add(pack.condition(layout.overlays() + index - base, opaque, pack.empty()));
                             } else {
                                 var entries = new JsonArray(2);
-                                entries.add(object("threshold", 1, "model", pack.reference(overlay.translucent, index)));
+                                entries.add(object("threshold", 1, "model", pack.reference(overlay.translucent, layout.colors() + index)));
                                 entries.add(object("threshold", 2, "model", opaque));
                                 models.add(object("type", pack.minecraft("range_dispatch"), "property", pack.minecraft("custom_model_data"),
                                     "index", index - base, "fallback", pack.empty(), "entries", entries));
@@ -200,11 +225,10 @@ public final class Skins {
             }
             if (layer == 0) {
                 base = pixels.size();
-                models.add(cache.bases.computeIfAbsent(surface, cache::base));
+                models.add(cache.base(surface, layout.colors()));
             }
         }
-        var key = pack.item("skin/" + name.toLowerCase(Locale.ROOT), pack.composite(models));
-        return new Part(key, pixels.stream().mapToInt(Integer::intValue).toArray(), base);
+        return new Part(layout, pixels.stream().mapToInt(Integer::intValue).toArray(), base);
     }
 
     public CompiledParts encode(BufferedImage image, SkinType type, Set<SkinLayer> enabled) {
@@ -219,31 +243,39 @@ public final class Skins {
         }
         var result = new EnumMap<PlayerLimb, ModelData>(PlayerLimb.class);
         (type == SkinType.SLIM ? slim : classic).forEach((limb, part) ->
-            result.put(limb, encode(part, pixels, enabled.contains(limb.layer()))));
-        return new CompiledParts(result, Map.of());
+            result.put(limb, encode(part, pixels, enabled.contains(limb.layer()), type == SkinType.SLIM)));
+        return new CompiledParts(layouts, null, result, Map.of());
     }
 
     public ModelData cape(BufferedImage image) {
         if (image.getWidth() != 64 || image.getHeight() != 32 && image.getHeight() != 64) {
             throw new IllegalArgumentException("Expected 64x32 or 64x64 cape");
         }
-        return encode(cape, image.getRGB(0, 0, 64, 17, null, 0, 64), true);
+        return encode(cape, image.getRGB(0, 0, 64, 17, null, 0, 64), true, false);
     }
 
-    private ModelData encode(Part part, int[] pixels, boolean visible) {
-        var colors = new Integer[part.pixels.length];
-        int count = colors.length - part.base;
-        var flags = new Boolean[binary ? count : 0];
+    private ModelData encode(Part part, int[] pixels, boolean visible, boolean narrow) {
+        int offset = part.layout.colors();
+        var colors = new Integer[offset + part.pixels.length];
+        Arrays.fill(colors, 0, offset, 0xFFFFFF);
+        int count = part.pixels.length - part.base;
+        int start = part == cape ? 0 : part.layout.overlays();
+        var flags = new Boolean[start + (binary ? count : 0)];
+        if (part != cape) {
+            Arrays.fill(flags, false);
+            flags[Layout.SKIN] = true;
+            flags[Layout.SLIM] = narrow;
+        }
         var floats = new Float[binary ? 0 : count];
         for (int i = 0; i < part.pixels.length; i++) {
             int argb = pixels[part.pixels[i]];
-            colors[i] = argb & 0xFFFFFF;
+            colors[offset + i] = argb & 0xFFFFFF;
             if (i < part.base) continue;
             int alpha = visible ? argb >>> 24 : 0;
-            if (binary) flags[i - part.base] = alpha > 0;
+            if (binary) flags[start + i - part.base] = alpha > 0;
             else floats[i - part.base] = ALPHA.get(Math.round(alpha / 255f * 2));
         }
-        return new ModelData(part.key, List.of(), List.of(colors), List.of(floats), List.of(flags));
+        return new ModelData(part.layout.key(), List.of(), List.of(colors), List.of(floats), List.of(flags));
     }
 
     private static void mirror(int[] pixels, int source, int target) {

@@ -36,12 +36,12 @@ For all outer layers, use `skin(image, type)`. For none, pass `Set.of()` as the 
 
 ## Read the results
 
-`skin` returns twelve limb entries in `CompiledParts.parts()` and no wings. Each limb uses base RGB pixels followed by overlay RGB pixels. Only the overlays have visibility data. Hiding a layer preserves the pixel indices.
+`skin` returns twelve limb entries in `CompiledParts.parts()` and no wings. Each limb reserves the equipment color blocks required by the pack, followed by base RGB pixels and overlay RGB pixels. The skin and equipment visibility flags precede any binary overlay flags. Hiding a layer preserves the pixel indices. See the [CMD layout](runtime-integration.md#apply-an-item).
 
 | Compiler setting | Overlay data | Alpha mapping |
 | --- | --- | --- |
 | Default | `floats()` | `round(alpha / 255 × 2)` gives 0, 1 or 2 for hidden, half opacity or opaque. |
-| `binaryOverlays(true)` | `flags()` | Zero is hidden. Any positive alpha is visible. |
+| `binaryOverlays(true)` | `flags()` | Binary pixel visibility follows the skin, slim and slot flags. Any positive alpha is visible. |
 
 `cape` returns one independent `ModelData` with 372 colors in north, south, east, west, up, down order. Its other lists are empty. Skin layer settings have no effect on it. [Attach the cape by its top edge](runtime-integration.md#wings-and-capes) and remove that attachment when the player has no cape.
 

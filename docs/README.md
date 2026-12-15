@@ -1,6 +1,6 @@
 # PlayerModel developer guide
 
-Use one compiled `PlayerModel` for everyone who has the same resource pack. Supply skin and cape pixels per player. Select equipment separately for each occupied slot.
+Use one compiled `PlayerModel` for everyone who has the same resource pack. Supply skin and cape pixels per player. Select equipment separately for each occupied slot. Combine the cached inputs with `CompiledParts.compose` before updating the twelve joint items.
 
 ## Choose a task
 

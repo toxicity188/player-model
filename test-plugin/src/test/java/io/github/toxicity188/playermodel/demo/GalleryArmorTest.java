@@ -32,20 +32,17 @@ final class GalleryArmorTest {
     private record Rig(List<Group> groups) {}
 
     @Test
-    void playerRigKeepsEveryLayerAtItsLimbPivot() throws IOException {
+    void playerRigUsesOriginalLimbPivots() throws IOException {
         var pivots = new HashMap<String, List<Double>>();
         try (var input = Objects.requireNonNull(getClass().getResourceAsStream("/pm_player.bbmodel"))) {
             var rig = new Gson().fromJson(new InputStreamReader(input, StandardCharsets.UTF_8), Rig.class);
             for (var group : rig.groups()) {
-                if (group.name().startsWith("pm")) pivots.put(group.name().split("_")[0], group.origin());
+                if (!group.name().equals("joint_root")) pivots.put(group.name().split("_")[0], group.origin());
             }
         }
-        assertEquals(62, pivots.size());
+        assertEquals(16, pivots.size());
         for (var limb : PlayerLimb.values()) {
-            for (var layer : List.of("skin", "head", "chest", "legs", "feet")) {
-                var tag = "pm" + layer + limb.tag();
-                assertEquals(List.of(limb.x(), limb.y(), 0.0), pivots.get(tag), tag);
-            }
+            assertEquals(List.of(limb.x(), limb.y(), 0.0), pivots.get(limb.tag()), limb.tag());
         }
         assertEquals(List.of(-4.6875, 22.5, 1.875), pivots.get("pmwingleft"));
         assertEquals(List.of(4.6875, 22.5, 1.875), pivots.get("pmwingright"));

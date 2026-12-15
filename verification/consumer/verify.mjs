@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
 const version = readFileSync("gradle.properties", "utf8").match(/^project_version=(.+)$/m)[1];
-const artifact = `library/build/repository/io/github/toxicity188/playermodel/${version}/playermodel-${version}`;
+const directory = `library/build/repository/io/github/toxicity188/playermodel/${version}`;
+const published = version.endsWith("-SNAPSHOT")
+    ? readFileSync(directory + "/maven-metadata.xml", "utf8").match(/<value>([^<]+)<\/value>/)[1]
+    : version;
+const artifact = `${directory}/playermodel-${published}`;
 const root = "io/github/toxicity188/playermodel/";
 const metadata = JSON.parse(readFileSync(artifact + ".module", "utf8"));
 assert.deepEqual(metadata.variants.map(variant => variant.name).sort(),

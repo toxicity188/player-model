@@ -8,7 +8,7 @@
 package io.github.toxicity188.playermodel.equipment;
 
 /**
- * Independent equipment display layer.
+ * Independently selectable layer of a limb item.
  *
  * @since 1.0.0
  */

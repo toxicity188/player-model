@@ -17,19 +17,20 @@ import java.util.Objects;
 
 /**
  * Replaces an item model and all four custom model data lists, including empty lists.
- * Equipment uses string 0 for the asset, string 1 for the optional trim pattern,
- * and string 2 for an optional texture variant. String 1 is empty for a variant without trim.
- * Color 0 holds the primary dye, colors 1 through 8 hold trim shades and later colors
- * hold additional layer dyes. Unused dye and trim colors default to white.
- * Skin colors list base pixels before overlays. Overlay indices start at zero in
- * either floats (0, 1 or 2) or flags, independently of the base pixel count.
+ * Each limb has one composite item. Flag 0 enables skin and flag 1 selects slim arms.
+ * For the slots compiled on this limb in HEAD, CHEST, LEGS, FEET order, slot i uses
+ * flag 2+i and three strings starting at 3*i (asset, trim, texture). Trailing unused
+ * strings may be absent. Each slot reserves a primary dye, eight trim shades and
+ * enough additional dyes for its widest definition. Skin colors follow these blocks,
+ * base pixels first. Overlay alpha starts at float 0 or after the slot flags in binary mode.
+ * Use {@link CompiledParts#compose(CompiledParts...)} to apply the pack-specific offsets.
  * A cape has only 372 RGB colors in north, south, east, west, up, down order.
  *
  * @param itemModel item definition identifier
  * @param strings equipment asset, optional trim pattern and optional texture variant
- * @param colors skin pixels or dye followed by eight trim colors and optional extra layer defaults
+ * @param colors equipment color blocks followed by skin pixels, or separate attachment colors
  * @param floats skin overlay alpha levels in pixel order
- * @param flags optional binary overlay visibility in pixel order
+ * @param flags visibility and arm width followed by optional binary overlay visibility
  * @since 1.0.0
  */
 public record ModelData(

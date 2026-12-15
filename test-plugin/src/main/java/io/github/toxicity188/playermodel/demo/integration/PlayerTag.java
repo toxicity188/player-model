@@ -7,7 +7,6 @@
 
 package io.github.toxicity188.playermodel.demo.integration;
 
-import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
@@ -19,10 +18,8 @@ import kr.toxicity.model.api.bone.BoneRenderContext;
 import kr.toxicity.model.api.bone.BoneTag;
 import kr.toxicity.model.api.bone.BoneTags;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
-import kr.toxicity.model.api.data.Float3;
 import kr.toxicity.model.api.data.ModelAsset;
 import kr.toxicity.model.api.data.ModelImporter;
-import kr.toxicity.model.api.data.blueprint.BlueprintElement;
 import kr.toxicity.model.api.data.renderer.ModelRenderer;
 import kr.toxicity.model.api.data.renderer.RenderSource;
 import kr.toxicity.model.api.data.renderer.RendererGroup;
@@ -46,39 +43,32 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.Set;
-import java.util.UUID;
 
 record PlayerTag(
     String name,
-    @Nullable EquipmentSlot slot,
     @Nullable PlayerLimb limb,
     @Nullable Wing wing
 ) implements BoneTag, BoneItemMapper {
-    private static final PlayerTag CAPE = new PlayerTag("pmcape", null, null, null);
-    private static final PlayerTag ARMORED_CAPE = new PlayerTag("pmarmoredcape", null, null, null);
-    private static final PlayerTag HAT = new PlayerTag("pmhat", EquipmentSlot.HEAD, null, null);
-    private static final PlayerTag SKULL = new PlayerTag("pmskull", EquipmentSlot.HEAD, null, null);
+    private static final PlayerTag CAPE = new PlayerTag("cape", null, null);
+    private static final PlayerTag HAT = new PlayerTag("pmhat", null, null);
+    private static final PlayerTag SKULL = new PlayerTag("pmskull", null, null);
     private static final List<PlayerTag> TAGS = new ArrayList<>();
     // DelegatedDummy is a value record. Two trackers at the same location still need distinct items.
     private static final Map<RenderSource<?>, Map<PlayerTag, TransformedItemStack>> ITEMS =
         Collections.synchronizedMap(new IdentityHashMap<>());
 
     static void register() {
-        for (var limb : PlayerLimb.values()) {
-            TAGS.add(new PlayerTag("pmskin" + limb.tag(), null, limb, null));
-            for (var slot : EquipmentSlot.values()) {
-                TAGS.add(new PlayerTag("pm" + slot.name().toLowerCase(Locale.ROOT) + limb.tag(), slot, limb, null));
-            }
-        }
         for (var wing : Wing.values()) {
-            TAGS.add(new PlayerTag("pmwing" + wing.name().toLowerCase(Locale.ROOT), EquipmentSlot.CHEST, null, wing));
+            TAGS.add(new PlayerTag("pmwing" + wing.name().toLowerCase(Locale.ROOT), null, wing));
         }
-        TAGS.addAll(List.of(CAPE, ARMORED_CAPE, HAT, SKULL));
+        TAGS.addAll(List.of(HAT, SKULL));
         // addTag writes before reporting a duplicate. Check the entire set first.
         for (var tag : TAGS) {
             if (REGISTRY.byTagName(tag.name).isPresent()) throw new IllegalStateException("Duplicate tag " + tag.name);
         }
         TAGS.forEach(REGISTRY::addTag);
+        TAGS.add(CAPE);
+        for (var limb : PlayerLimb.values()) TAGS.add(new PlayerTag(limb.tag(), limb, null));
     }
 
     static ModelRenderer steve() {
@@ -88,37 +78,32 @@ record PlayerTag(
         if (!rig.errors().isEmpty()) throw new IllegalStateException(rig.errors().toString());
         var animations = new LinkedHashMap<>(original.animations());
         animations.putAll(rig.blueprint().animations());
-        var renderer = new ModelRenderer("pm_steve", original.type(), bind(original.rendererGroups()), animations);
-        verify(renderer);
+        return bind("pm_steve", new ModelRenderer("pm_steve", original.type(), original.rendererGroups(), animations));
+    }
+
+    static ModelRenderer bind(String id, ModelRenderer original) {
+        var renderer = new ModelRenderer(id, original.type(), bind(original.rendererGroups()), original.animations());
+        var missing = new HashSet<>(TAGS);
+        renderer.flatten().forEach(group -> {
+            if (group.getItemMapper() instanceof PlayerTag tag && !missing.remove(tag)) {
+                throw new IllegalArgumentException(id + " duplicate " + tag.name);
+            }
+        });
+        missing.removeIf(tag -> tag.limb == null && !(tag == CAPE && id.equals("pm_steve")));
+        if (!missing.isEmpty()) throw new IllegalArgumentException(id + " missing " + missing.iterator().next().name);
         return renderer;
     }
 
-    // Keep the original animated parents. Only their render layers get new bones.
     private static SequencedMap<BoneName, RendererGroup> bind(SequencedMap<BoneName, RendererGroup> source) {
         var result = new LinkedHashMap<BoneName, RendererGroup>();
         source.forEach((name, group) -> {
             var children = bind(group.getChildren());
             var parent = group.getParent();
-            var pivot = parent.origin().invertXZ();
             var mapper = group.getItemMapper();
-            if (name.tagged(BoneTags.CAPE)) {
-                mapper = CAPE;
-                // 3.8.0 does not resend idle transforms after a mapper changes the item offset.
-                ARMORED_CAPE.add(children, new Float3(pivot.x(), pivot.y(), pivot.z() + 1), Float3.ZERO);
-            }
-            for (var limb : PlayerLimb.values()) {
-                if (!name.tagged(REGISTRY.byTagName(limb.tag()).orElseThrow())) continue;
-                mapper = BoneItemMapper.EMPTY;
-                for (var tag : TAGS) {
-                    if (tag.limb == limb) tag.add(children, pivot, Float3.ZERO);
-                    if (limb == PlayerLimb.CHEST && tag.wing != null) {
-                        int sign = tag.wing == Wing.LEFT ? 1 : -1;
-                        tag.add(children, new Float3(-4.6875F * sign, 22.5F, 1.875F), new Float3(-15, 0, 15 * sign));
-                    }
-                }
-                if (limb == PlayerLimb.HEAD) {
-                    HAT.add(children, new Float3(0, 26.25F, 0), Float3.ZERO);
-                    SKULL.add(children, new Float3(0, 30.8F, 0), new Float3(0, 180, 0));
+            for (var tag : TAGS) {
+                if (tag == CAPE && name.tagged(BoneTags.CAPE)
+                    || tag.limb != null && name.tagged(REGISTRY.byTagName(tag.name).orElseThrow())) {
+                    mapper = tag;
                 }
             }
             result.put(name, new RendererGroup(
@@ -129,51 +114,35 @@ record PlayerTag(
         return result;
     }
 
-    private void add(Map<BoneName, RendererGroup> children, Float3 origin, Float3 rotation) {
-        var key = BoneName.of(name + "_layer");
-        var bone = new BlueprintElement.Group(UUID.randomUUID(), key, origin, rotation, List.of(), true);
-        if (children.putIfAbsent(key, new RendererGroup(1, null, bone, new LinkedHashMap<>(), null)) != null) {
-            throw new IllegalArgumentException("Duplicate child " + key);
-        }
-    }
-
-    static void verify(ModelRenderer renderer) {
-        var missing = new HashSet<>(TAGS);
-        renderer.flatten().forEach(group -> {
-            if (group.getItemMapper() instanceof PlayerTag tag && !missing.remove(tag)) {
-                throw new IllegalArgumentException(renderer.name() + " duplicate " + tag.name);
-            }
-        });
-        if (!renderer.name().equals("pm_steve")) missing.removeAll(Set.of(CAPE, ARMORED_CAPE, HAT, SKULL));
-        if (!missing.isEmpty()) {
-            throw new IllegalArgumentException(renderer.name() + " missing " + missing.iterator().next().name);
-        }
-    }
-
     static void replace(
         DummyTracker tracker,
-        @Nullable EquipmentSlot slot,
         CompiledParts parts,
-        boolean glint
+        Set<PlayerLimb> glint,
+        boolean wingGlint,
+        @Nullable ItemStack head,
+        @Nullable ModelData cape,
+        boolean armored
     ) {
-        var source = tracker.getPipeline().getSource();
-        var items = new HashMap<>(ITEMS.getOrDefault(source, Map.of()));
+        var items = new HashMap<PlayerTag, TransformedItemStack>();
         for (var tag : TAGS) {
-            if (tag.slot != slot || tag == CAPE || tag == ARMORED_CAPE) continue;
-            if (tag == HAT || tag == SKULL) {
-                items.remove(tag);
-                continue;
-            }
+            if (tag.limb == null && tag.wing == null) continue;
             var data = tag.limb != null ? parts.part(tag.limb) : parts.wings().get(tag.wing);
-            if (data == null) {
-                items.remove(tag);
-            } else {
-                var stack = item(data);
-                if (glint) stack.itemStack().enchant(true);
-                items.put(tag, stack);
-            }
+            if (data == null) continue;
+            var stack = item(data);
+            if (tag.limb != null ? glint.contains(tag.limb) : wingGlint) stack.itemStack().enchant(true);
+            items.put(tag, stack);
         }
-        ITEMS.put(source, Map.copyOf(items));
+        if (cape != null) {
+            var stack = item(cape);
+            if (armored) stack.offset().set(0, 0, -1F / 16);
+            items.put(CAPE, stack);
+        }
+        if (head != null) {
+            var name = head.getType().name();
+            var tag = name.endsWith("_SKULL") || name.endsWith("_HEAD") ? SKULL : HAT;
+            items.put(tag, TransformedItemStack.of(BukkitAdapter.adapt(head)));
+        }
+        ITEMS.put(tracker.getPipeline().getSource(), Map.copyOf(items));
         tracker.update(TrackerUpdateAction.itemMapping());
     }
 
@@ -181,27 +150,6 @@ record PlayerTag(
         return BetterModel.nms().createSkinItem(
             data.itemModel().toString(), data.floats(), data.flags(), data.strings(), data.colors()
         );
-    }
-
-    static void cape(DummyTracker tracker, @Nullable ModelData data, boolean armored) {
-        var source = tracker.getPipeline().getSource();
-        var items = new HashMap<>(ITEMS.get(source));
-        items.remove(CAPE);
-        items.remove(ARMORED_CAPE);
-        if (data != null) items.put(armored ? ARMORED_CAPE : CAPE, item(data));
-        ITEMS.put(source, Map.copyOf(items));
-        tracker.update(TrackerUpdateAction.itemMapping());
-    }
-
-    static void head(DummyTracker tracker, ItemStack item) {
-        var source = tracker.getPipeline().getSource();
-        var items = new HashMap<>(ITEMS.get(source));
-        items.keySet().removeIf(tag -> tag.slot == EquipmentSlot.HEAD);
-        var name = item.getType().name();
-        var tag = name.endsWith("_SKULL") || name.endsWith("_HEAD") ? SKULL : HAT;
-        items.put(tag, TransformedItemStack.of(BukkitAdapter.adapt(item)));
-        ITEMS.put(source, Map.copyOf(items));
-        tracker.update(TrackerUpdateAction.itemMapping());
     }
 
     static void release(DummyTracker tracker) {

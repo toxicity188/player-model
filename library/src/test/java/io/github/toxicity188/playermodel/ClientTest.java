@@ -44,8 +44,8 @@ class ClientTest {
                 .map(file -> Inputs.json(file.bytes()))
                 .anyMatch(json -> json.has("elements") && !json.has("textures")));
             var expected = version.equals("1.21.4")
-                ? "f652dd7b7b34edaa58218aa38ec2bd531c61ac31a983aa102afb761a7736bb75"
-                : "db88098067cf87f1890761f4dbf3cedb22955b6f381a540b8ef87b36a92719a4";
+                ? "a6319fbcee46ab73ef9004e46ed8100ebc6bd4b6bc49b1dc0e85c49f93251aa4"
+                : "1f04f6bf18d7ce0d97490e51806778bf50e2544f998e656f401b139338b07690";
             assertEquals(expected, PlayerModelTest.flatFingerprint(model));
             var compact = builder.omitMinecraftNamespace(true).build();
             PlayerModelTest.closed(compact);
@@ -86,7 +86,7 @@ class ClientTest {
                     .trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold")).build());
                 assertFalse(armor.parts().isEmpty());
                 assertFalse(armor.parts().containsKey(PlayerLimb.LEFT_FOREARM));
-                assertEquals(-6265536 & 0xFFFFFF, armor.parts().values().iterator().next().colors().getFirst());
+                assertEquals(-6265536 & 0xFFFFFF, armor.parts().values().iterator().next().colors().get(slot == EquipmentSlot.FEET ? 9 : 0));
             }
             var wings = model.equipment(EquipmentData.builder().asset(ResourceKey.parse("elytra")).slot(EquipmentSlot.CHEST).build());
             assertEquals(2, wings.wings().size());

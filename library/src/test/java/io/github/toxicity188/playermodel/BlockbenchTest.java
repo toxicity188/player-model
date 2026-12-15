@@ -16,11 +16,13 @@ import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.Pack;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -70,9 +72,19 @@ class BlockbenchTest {
             assertArrayEquals(file.bytes(), second.resources().get(i).bytes());
         }
         PlayerModelTest.closed(model);
-        assertEquals("7d2093f0642c303528e8a90de44f799ba8280ec60901aa8be826113d71a7596b", PlayerModelTest.flatFingerprint(model));
+        assertEquals("80581ef05b814201308479451497f343f8faba62566cb029bccda51a2e070f4d", PlayerModelTest.flatFingerprint(model));
+        var binary = builder.obfuscate(true).binaryOverlays(true).build();
+        var pixels = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        pixels.setRGB(40, 8, 0xFFABCDEF);
+        var body = binary.skin(pixels, SkinType.SLIM);
+        pixels.setRGB(40, 8, 0);
+        var helmet = binary.equipment(EquipmentData.of(ID, EquipmentSlot.HEAD));
+        var dressed = requireNonNull(CompiledParts.compose(body, helmet).part(PlayerLimb.HEAD));
+        assertEquals(List.of(true, true, true, true, false), dressed.flags().subList(0, 5));
+        assertEquals(0xABCDEF, dressed.colors().get(9 + 384));
+        assertEquals(requireNonNull(body.part(PlayerLimb.HEAD)).itemModel(), dressed.itemModel());
+        assertTrue(dressed.floats().isEmpty());
         // A previous build with fewer models must not reserve any names.
-        builder.obfuscate(true).binaryOverlays(true).build();
         var shortened = builder.binaryOverlays(false).build();
         PlayerModelTest.closed(shortened);
         var fingerprint = PlayerModelTest.fingerprint(shortened);
@@ -223,8 +235,9 @@ class BlockbenchTest {
         var external = builder.build();
         PlayerModelTest.closed(external);
         assertEquals(PlayerModelTest.fingerprint(authored), PlayerModelTest.fingerprint(external));
-        var item = external.resources().stream().filter(resource -> resource.path().endsWith("/items/player/equipment/head/head.json"))
-            .map(resource -> Inputs.json(resource.bytes()).getAsJsonObject("model")).findFirst().orElseThrow();
+        var item = external.resources().stream().filter(resource -> resource.path().endsWith("/items/player/limb/head.json"))
+            .map(resource -> Inputs.json(resource.bytes()).getAsJsonObject("model").getAsJsonArray("models")
+                .get(1).getAsJsonObject().getAsJsonObject("on_true")).findFirst().orElseThrow();
         var models = item.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
         var selector = models.get(0).getAsJsonObject();
         assertEquals(2, selector.get("index").getAsInt());
@@ -293,8 +306,9 @@ class BlockbenchTest {
                 .trimTexture(asset, EquipmentSlot.HEAD, second, 0, black);
         }
         var model = builder.build();
-        var item = model.resources().stream().filter(file -> file.path().endsWith("/equipment/head/head.json"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model")).findFirst().orElseThrow();
+        var item = model.resources().stream().filter(file -> file.path().endsWith("/limb/head.json"))
+            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models")
+                .get(1).getAsJsonObject().getAsJsonObject("on_true")).findFirst().orElseThrow();
         var cases = item.getAsJsonArray("cases");
         assertEquals(cases.get(0).getAsJsonObject().get("model"), cases.get(1).getAsJsonObject().get("model"));
         var trims = cases.get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models")

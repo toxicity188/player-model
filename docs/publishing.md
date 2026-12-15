@@ -18,7 +18,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation("io.github.toxicity188:playermodel:1.0.0")
+    implementation("io.github.toxicity188:playermodel:2.0.0-SNAPSHOT")
 }
 ```
 

@@ -34,7 +34,31 @@ public final class CapeComparison {
         throw new AssertionError("Missing blue cape in " + name);
     }
 
+    private static void compareLimbs() throws IOException {
+        var scenes = List.of(
+            "classic", "slim", "trim", "aegis_dusk", "rotation_fixed", "reference", "sentry", "overlays",
+            "aegis_trim", "dye", "red", "blue", "empty", "rpg", "joint"
+        );
+        for (var scene : scenes) {
+            var baseline = read("paths-" + scene);
+            var composite = read(scene + "-front");
+            // Skip the moving sky and the rightmost, animated glint sample in the trim gallery.
+            int width = scene.equals("trim") ? 800 : 1280;
+            if (!Arrays.equals(
+                baseline.getRGB(0, 112, width, 558, null, 0, width),
+                composite.getRGB(0, 112, width, 558, null, 0, width)
+            )) {
+                throw new AssertionError("Composite mismatch in " + scene);
+            }
+        }
+        System.out.println(scenes.size() + " matching limb views");
+    }
+
     public static void main(String[] args) throws IOException {
+        if (args.length == 1 && args[0].equals("limbs")) {
+            compareLimbs();
+            return;
+        }
         for (var view : List.of("front", "back", "side")) {
             if (!Arrays.equals(pixels("legacy-" + view, 145, 467), pixels("cape-" + view, 145, 467))) {
                 throw new AssertionError("Legacy mismatch in " + view);
@@ -54,9 +78,11 @@ public final class CapeComparison {
             var plain = pixels("pm-plain", rows[i], 25);
             for (var slot : slots) {
                 boolean equal = Arrays.equals(plain, pixels("pm-glint-" + slot, rows[i], 25));
-                if (equal == slot.equals(slots.get(i))) throw new AssertionError("Glint on " + slot + " at " + rows[i]);
+                // The shin carries both leggings and boots on the same item.
+                boolean affected = slot.equals(slots.get(i)) || i == 3 && slot.equals("legs");
+                if (equal == affected) throw new AssertionError("Glint on " + slot + " at " + rows[i]);
             }
         }
-        System.out.println("3 matching views, cape shift " + (armor - base) + " px, flutter, removal and isolated glint");
+        System.out.println("3 matching views, cape shift " + (armor - base) + " px, flutter, removal and per-item glint");
     }
 }

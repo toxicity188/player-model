@@ -4,7 +4,7 @@ Start with an offline skin pack. Add vanilla assets or custom equipment when you
 
 ## Use this checkout
 
-The [dependency examples](../README.md#installation) use `io.github.toxicity188:playermodel:1.0.0`. Until that version is published, create a local Maven repository from this checkout. Run the wrapper with JDK 25 and have JDK 21 available as a toolchain.
+Use `io.github.toxicity188:playermodel:2.0.0-SNAPSHOT` for the composite API. Create a local Maven repository from this checkout. Run the wrapper with JDK 25 and have JDK 21 available as a toolchain.
 
 ```sh
 bash gradlew :library:publishAllPublicationsToVerificationRepository
@@ -21,11 +21,11 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.toxicity188:playermodel:1.0.0")
+    implementation("io.github.toxicity188:playermodel:2.0.0-SNAPSHOT")
 }
 ```
 
-For Maven, add the local repository under `<project>` and use the [Maven dependency](../README.md#maven). Replace the example URI with your own.
+For Maven, add the local repository under `<project>` and use the [Maven dependency](../README.md#maven). Replace the example URI with your own and set the dependency version to `2.0.0-SNAPSHOT`.
 
 ```xml
 <repositories>

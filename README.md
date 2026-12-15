@@ -1,16 +1,17 @@
 # PlayerModel
 
-PlayerModel is a Java library that compiles player skins, capes and equipment for Minecraft Java Edition. It generates resource-pack entries and gives you the item model and Custom Model Data for each attachment. You choose how to render and animate them.
+PlayerModel is a Java library that compiles player skins, capes and equipment for Minecraft Java Edition. It generates one item per joint. Skin, leggings, boots and other equipment can share the same display. You choose how to render and animate them.
 
-[![Maven Central](https://img.shields.io/badge/Maven_Central-pre--release-lightgrey)](#installation)
+[![Maven Central](https://img.shields.io/badge/Maven_Central-1.0.0-blue)](#installation)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-21%2B-blue)](#compatibility)
 [![Build passed locally](https://img.shields.io/badge/build-passed_locally-brightgreen)](.github/workflows/build.yml)
 
-![Three custom equipment sets rendered in Minecraft, with plate armor, a hood and a jeweled robe](verification/evidence/rpg/rpg-front.png)
+![Three custom equipment sets rendered in Minecraft, with plate armor, a hood and a jeweled robe](verification/evidence/composite/rpg-front.png)
 
 ## Features
 
+- Combine a cached skin and up to four equipment selections with `CompiledParts.compose`. Equipment changes reuse the encoded pixels.
 - Encode Classic and Slim skins, including legacy 64×32 images. Toggle outer layers independently and choose three-level or binary transparency.
 - Attach a cape separately from the skin and pose the two elytra wings independently.
 - Select vanilla armor by slot, apply dyes and trims, and switch registered textures and palettes at runtime.
@@ -24,7 +25,7 @@ Use **Java 21 or newer**. The library has no server or rendering engine dependen
 
 ## Installation
 
-The examples use the **unreleased** version `1.0.0` configured in this checkout. [Build a local dependency](docs/getting-started.md#use-this-checkout) to try it now. Once published, use the version available on Maven Central.
+The dependency examples below install the published **1.0.0** library. The composite API in this checkout targets **2.0.0-SNAPSHOT**. [Build the local dependency](docs/getting-started.md#use-this-checkout) and use the snapshot version for these guides. Regenerate the pack when migrating.
 
 ### Gradle Kotlin DSL
 
@@ -87,7 +88,9 @@ public final class QuickStart {
 }
 ```
 
-Build once. [Write the pack](docs/resource-pack.md) from `model.resources()` and deliver it to the client. When the skin changes, call `skin` again. Apply the item model and all four Custom Model Data lists to each of the twelve parts.
+Build once. [Write the pack](docs/resource-pack.md) from `model.resources()` and deliver it to the client. When the skin changes, call `skin` again. Cache the result. With equipment registered, use `CompiledParts.compose(skin, leggings, boots)` and apply each returned item with all four Custom Model Data lists. Omit a selection to clear it. See [runtime integration](docs/runtime-integration.md) for a complete example.
+
+Native glint affects the whole joint item, including skin and overlapping slots. Capes, wings and native head items have their own attachment contracts. See [BetterModel migration](docs/bettermodel-migration.md) and the [verification report](verification/REPORT.md).
 
 ## API guides
 

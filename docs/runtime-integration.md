@@ -1,6 +1,6 @@
 # Runtime integration
 
-Use the compiled snapshot that matches the client's loaded pack. Keep one skin, an optional cape and a separate `CompiledParts` for each equipment slot. Each occupied attachment needs its own item state.
+Use the compiled snapshot that matches the client's loaded pack. Keep one skin, an optional cape and a separate `CompiledParts` for each equipment slot. Call `CompiledParts.compose` on these cached layers whenever one changes. Apply one item per visible joint.
 
 ## Apply an item
 
@@ -29,56 +29,53 @@ public final class ItemComponents {
 | Value | What the client reads |
 | --- | --- |
 | `itemModel()` | A `ResourceKey` for the item definition. Use the key without a file extension or `assets/` prefix. |
-| `strings()` | Equipment asset at 0, optional pattern at 1 and optional variant at 2. A variant without a trim uses an empty string at 1. |
-| `colors()` | Skin base pixels then overlays, or 372 cape pixels. Equipment uses dye at 0, trim shades at 1–8 and extra layer dyes from 9. Unused dye and trim positions default to white. |
-| `floats()` | Finite values. Default skin overlays use 0, 1 and 2 starting at index 0. |
-| `flags()` | Boolean visibility starting at index 0 for binary skin overlays. |
+| `strings()` | Slot i starts at 3 × i. The three positions hold asset, pattern and texture. Gaps are empty strings. Trailing unused entries may be absent. |
+| `colors()` | Slot blocks precede skin pixels. Each block holds one primary dye, eight trim shades and any extra dyes needed by the widest definition for that slot on this joint. Unused positions are white. Base pixels precede overlays. |
+| `floats()` | Three-level overlay alpha starts at 0. Each value is 0, 1 or 2. |
+| `flags()` | Flag 0 enables skin, flag 1 selects slim arms and flag 2 + i enables slot i. Binary overlay flags follow all slot flags. |
 
-The generated item definition already knows these indices. Do not concatenate data from different items or add index offsets. Apply effects such as glint only to the intended equipment items.
+Each limb numbers only its compiled slots, starting at zero in HEAD, CHEST, LEGS, FEET order. For vanilla shins, LEGS and FEET use flags 2 and 3, strings 0–2 and 3–5, and colors 0–8 and 9–17. The first skin pixel then uses color 18. Custom assets can change the offsets. The compiler writes independent selectors and runtime composition fills their values. Never concatenate lists manually.
+
+Native glint affects the entire item. If either shin layer requests glint, the sample adapter enables it on the whole shin including the skin. A native helmet or skull requires its own platform stack and HEAD transform when displayed alongside the skin. Wings and capes retain independent items.
 
 `ModelData` copies lists in order. Its key, lists and list elements must be non-null. The constructor rejects invalid RGB values and non-finite floats with `IllegalArgumentException`. The compiled results already satisfy these constraints.
 
 ## Keep overlapping attachments
 
-Use the slot and limb together as the equipment identity. For example, vanilla leggings and boots both supply a lower leg. The skin beneath them is a third item. This example keeps the two equipment layers available independently.
+Cache selections separately. In this example the caller passes a cached skin and a model built with vanilla assets.
 
 ```java
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
-import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 
-import java.util.EnumMap;
-import java.util.Map;
-
 public final class Outfit {
-    public static Map<EquipmentSlot, ModelData> lowerLeg(PlayerModel model) {
+    public static void show(PlayerModel model, CompiledParts skin) {
         var iron = ResourceKey.parse("minecraft:iron");
-        var layers = new EnumMap<EquipmentSlot, ModelData>(EquipmentSlot.class);
-        for (var slot : new EquipmentSlot[] {EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-            var parts = model.equipment(EquipmentData.of(iron, slot));
-            var part = parts.part(PlayerLimb.LEFT_FORELEG);
-            if (part != null) layers.put(slot, part);
-        }
-        return layers;
-    }
-
-    public static CompiledParts elytra(PlayerModel model) {
-        return model.equipment(EquipmentData.of(ResourceKey.parse("elytra"), EquipmentSlot.CHEST));
+        var gold = ResourceKey.parse("minecraft:gold");
+        var leggings = model.equipment(EquipmentData.of(iron, EquipmentSlot.LEGS));
+        var boots = model.equipment(EquipmentData.of(gold, EquipmentSlot.FEET));
+        var dressed = CompiledParts.compose(skin, leggings, boots);
+        var withoutBoots = CompiledParts.compose(skin, leggings);
+        var shin = PlayerLimb.LEFT_FORELEG;
+        System.out.println(dressed.part(shin).flags());
+        System.out.println(withoutBoots.part(shin).flags());
     }
 }
 ```
 
-`parts()` and `wings()` are immutable maps in their respective enum orders. Missing geometry has no entry. `part(limb)` returns `null` for that limb. On each slot update, remove old keys absent from the new maps, then create or update the remaining items. Use `CompiledParts.EMPTY` to clear a slot. Switching from elytra to armor must remove both wings.
+Use zero or one skin and at most one selection per slot from the same build. Input order is immaterial. Omit a layer or pass `CompiledParts.EMPTY` to hide it. Compose the original inputs again after an edit. Duplicate slots, mixed builds and nested composites throw `IllegalArgumentException`. Skin pixels are encoded only by `skin(...)`.
+
+The 1.0.0 public record constructor is gone. Obtain snapshots from the compiler. The immutable maps `parts()` and `wings()` follow enum order. A missing limb returns null. Clear obsolete displays when an attachment disappears, including both wings after removing elytra.
 
 ## Position the joints
 
 Use `FIXED` for the reference pose. At yaw zero the player faces world +Z. With feet at the origin, convert [Blockbench pivots](custom-equipment.md#authoring-and-coordinates) to blocks using `(-x, y, -z) / 16`. All twelve `PlayerLimb` pivots have Z zero. Place each item at `(-limb.x() / 16, limb.y() / 16, 0)` with unit scale and no extra rest rotation.
 
-For example, the left upper arm sits at `(5, 22, 0) / 16`. Apply the same joint pose to all skin and equipment items at that pivot. For a parent-relative rig, subtract the parent's rest pivot from the child's before applying the parent transform. Apply the player's world transform once.
+For example, the left upper arm sits at `(5, 22, 0) / 16`. Apply the joint pose once to its composite item. For a parent-relative rig, subtract the parent's rest pivot from the child's before applying the parent transform. Apply the player's world transform once.
 
 ## Wings and capes
 

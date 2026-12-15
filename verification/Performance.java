@@ -9,6 +9,7 @@ import com.sun.management.ThreadMXBean;
 import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
+import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
@@ -65,11 +66,35 @@ final class Performance {
         time("gold trim", 50000, () -> model.equipment(trim));
         time("custom", 50000, () -> model.equipment(custom));
 
+        var cached = model.skin(image, SkinType.CLASSIC);
+        var layers = new CompiledParts[5];
+        layers[0] = cached;
+        int index = 1;
+        for (var slot : EquipmentSlot.values()) {
+            layers[index++] = model.equipment(EquipmentData.of(gold, slot));
+        }
+        counts("inputs", layers);
+        counts("composed", CompiledParts.compose(layers));
+        time("four cached slots", 5000, () -> CompiledParts.compose(layers));
+        time("chest change", 5000, () -> CompiledParts.compose(cached, model.equipment(trim)));
         // Hold alpha and pixel traversal constant while varying Integer cache hits.
         for (int value : List.of(127, 128)) {
             for (int i = 0; i < 4096; i++) image.setRGB(i % 64, i / 64, (i << 24) | value);
             time("classic RGB " + value, 1000, () -> skin.skin(image, SkinType.CLASSIC));
         }
+    }
+
+    private static void counts(String label, CompiledParts... layers) {
+        var parts = Arrays.stream(layers).flatMap(layer -> layer.parts().values().stream()).toList();
+        System.out.printf(
+            "%s items=%d strings=%d colors=%d floats=%d flags=%d%n",
+            label,
+            parts.size(),
+            parts.stream().mapToInt(item -> item.strings().size()).sum(),
+            parts.stream().mapToInt(item -> item.colors().size()).sum(),
+            parts.stream().mapToInt(item -> item.floats().size()).sum(),
+            parts.stream().mapToInt(item -> item.flags().size()).sum()
+        );
     }
 
     private static PlayerModel measure(String name, PlayerModel.Builder builder) throws Exception {
@@ -85,13 +110,17 @@ final class Performance {
         int geometryOnly = 0;
         int json = 0;
         int textures = 0;
+        int files = 0;
         int raw = 0;
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             for (var resource : model.resources()) {
                 var path = resource.path();
                 var data = resource.bytes();
-                if (path.endsWith(".json")) json += data.length;
+                if (path.endsWith(".json")) {
+                    files++;
+                    json += data.length;
+                }
                 if (path.contains("/models/")) {
                     models++;
                     int count = calls.get(path.substring(path.indexOf("player/"), path.length() - 5));
@@ -110,13 +139,14 @@ final class Performance {
             }
         }
         System.out.printf(
-            "%s models=%d writes=%d geometry=%d geometryOnly=%d png=%d json=%d raw=%d zip=%d%n",
+            "%s models=%d writes=%d geometry=%d geometryOnly=%d png=%d files=%d json=%d raw=%d zip=%d%n",
             name,
             models,
             writes,
             geometry,
             geometryOnly,
             textures,
+            files,
             json,
             raw,
             bytes.size()

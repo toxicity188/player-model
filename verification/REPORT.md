@@ -1,5 +1,74 @@
 # PlayerModel 구현 및 검증 보고서
 
+## 2.0.0-SNAPSHOT 관절당 단일 아이템 검증
+
+2026년 12월 15일. 기준 소스는 이 작업 직전의 `e6bcdb4`와 로컬 빌드 1.0.0이다. 이미 배포된 아티팩트, BetterModel 원본, 원격 저장소에는 변경이 없다. 새 버전은 로컬 검증 저장소에만 생성했다.
+
+### API와 렌더링
+
+- 동일 빌드의 스킨과 장비 선택을 캐시한다. `CompiledParts.compose(skin, leggings, boots)`는 각 관절에 하나의 `ModelData`를 반환한다. 해제한 선택은 인수에서 뺀다. 장비만 바꾸면 원본 이미지를 읽지 않는다. 같은 아이템 키를 유지하고 CMD를 교체한다.
+- 슬롯 순서는 HEAD, CHEST, LEGS, FEET 중 해당 관절에 정의가 있는 순서다. 스킨과 slim은 flag 0, 1이고 슬롯 i는 flag 2+i다. 이진 오버레이는 그 뒤에 위치한다. 기본 투명도는 float 0부터다. 슬롯마다 string 3i부터 에셋·패턴·텍스처를 쓰고 색상은 기본 염색·트림 8색·추가 염색 순이다. 스킨 픽셀은 모든 슬롯 블록 다음에 온다. 같은 관절에서 슬롯마다 독립적인 condition과 select를 만들며 비활성 분기는 empty다.
+- 1.0.0의 두 맵을 받는 레코드 생성자를 제거했다. 기존 리소스팩은 재생성해야 한다. [API 예제](../docs/runtime-integration.md)와 [원본 소스 대조 및 이식 범위](../docs/bettermodel-migration.md)를 참고한다.
+
+### 실클라이언트 결과
+
+Paper 26.3 build 277, ViaVersion 5.13.0, BetterModel 3.8.0 `af59125f8f9f49b734562deda1418b6adc7b9212`, Fabric 26.4, MCTest 26.4.0.1에서 확인했다. 해상도 1280×720, GUI 2, 시각 6000, 맑음, 밝기 15/15다. 기준 갤러리 SHA-1은 `200ee5f6b1cf1e65e3eabf3df7c6c43bb065a56c`, 합성 갤러리는 `6f698a9b781181ece7c7ce8625669ee2f417d335`다.
+
+| 대상 | 기존 | 합성 | 확인 결과 |
+| --- | ---: | ---: | --- |
+| 피부와 바닐라 풀세트 | 24 | 12 | 정강이에 레깅스와 부츠 동시 표시 |
+| RPG 3세트 | 72 | 36 | [세트별 외형](evidence/composite/rpg-front.png) 일치 |
+| pm_steve | 68 | 15 | 원본 steve도 15개. 신체 12, 망토 1, 손 2 |
+| pm_player | 62 | 16 | 신체 12, 명시한 날개 2와 머리 예외 2 |
+
+- 정지 화면 92장과 애니메이션 108장을 한 번의 갤러리 팩 로드로 촬영했다. 장비 3종마다 twist, salute, stride, [roll](evidence/composite/aegis_roll-3.png)을 90틱씩 검사했다. 12개 장면 모두 원래 관절 12개에 디스플레이가 있었고 회전이 바뀌었다. [다이아몬드 stride](evidence/composite/pm-overlap.png)도 통과했다. 원본 애니메이션과 모든 틱의 수치가 일치하는지는 측정하지 않았다.
+- 이전 증거에 다른 스킨과 촬영 시점이 섞여 있어 같은 서버에서 로컬 1.0.0 플러그인과 당시 리그로 다시 촬영했다. [기존 트림](evidence/composite/paths-sentry.png)과 [합성 트림](evidence/composite/sentry-front.png)을 포함해 아래 15개 장면 전부 비교 영역의 RGB 차이가 0픽셀이었다. 하늘을 제외한 y=112..669를 비교했다. trim 전시에서는 움직이는 glint가 있는 오른쪽 표본을 제외하고 x=0..799를 비교했다.
+- [복합 장비](evidence/composite/pm-mixed.png), [레깅스만 해제](evidence/composite/pm-boots.png), 염색·텍스처·트림·초기화에서 디스플레이 UUID를 유지했다. 제거 후 0개였다. 외부 장비 로드와 실패 복구 후 PMTest SHA-1이 `86709dde49c365cacece222e141dbe2ca9535812`로 복귀했다.
+- 원본 망토와 앞·뒤·옆을 픽셀 비교했다. 정지 중 흉갑 오프셋을 보내지 않는 문제는 기존 본의 짧은 중립 키프레임으로 해결했다. [착용 시 16픽셀 이동](evidence/composite/cape-armored.png), 해제 복원, flutter와 제거를 확인했다. [스컬](evidence/composite/pm-skull.png)과 [날개](evidence/composite/pm-elytra.png)는 별도 부착점으로 확인했다.
+- [일반 상태](evidence/composite/pm-plain.png)와 [레깅스 glint](evidence/composite/pm-glint-legs.png)를 비교하면 부츠도 빛난다. 네이티브 광택은 아이템 전체에 적용된다. 1.0.0의 슬롯 격리와 다른 의도된 제약이다. 테스트는 DummyTracker와 수동 전시로 한정했다. 실제 플레이어 EntityTracker, 패킷 크기, 1.21.4 실클라이언트 화면은 검증하지 않았다.
+
+### 비용 비교
+
+[Performance.java](Performance.java)를 JDK 21.0.8, `-Xmx1g`에서 각 버전의 로컬 JAR와 Gson 2.15.0, JOML 1.10.9로 실행했다. 기준 버전에서는 새 compose API 호출만 제외했다. 5회 예열 후 9회 중앙값이다. 시간은 같은 장치에서도 부하와 JIT에 따라 달라진다. 혼합 입력은 26.4 클라이언트, 예제 2종, RPG 3종과 변형 및 트림이다.
+
+| 지표 | 1.0.0 | 2.0.0-SNAPSHOT |
+| --- | ---: | ---: |
+| 혼합 ZIP 바이트 | 2,363,830 | 2,360,231 |
+| 혼합 JSON 파일 수 | 3,891 | 3,873 |
+| 혼합 JSON 바이트 | 4,429,631 | 4,434,385 |
+| 모델 JSON / geometry / parent 전용 | 3,858 / 1,018 / 201 | 3,858 / 1,018 / 201 |
+| 혼합 빌드 시간 | 348.33 ms | 297.74 ms |
+| 혼합 빌드 할당 바이트 | 142,686,184 | 143,803,416 |
+| 스킨 전용 ZIP 바이트 / JSON 수 | 969,156 / 1,586 | 968,573 / 1,582 |
+| 스킨 전용 빌드 시간 | 26.72 ms | 23.14 ms |
+| Classic과 금 풀세트의 출력 아이템 수 | 24 | 12 |
+| 해당 출력의 strings / colors / floats / flags 총 길이 | 12 / 3,372 / 1,632 / 0 | 16 / 3,390 / 1,632 / 38 |
+| Classic 인코딩 B/op | 110,168 | 110,944 |
+| 기본 장비 캐시 조회 B/op | 0 | 0 |
+| 금 트림 조회 / 커스텀 조회 B/op | 1,512 / 1,320 | 1,560 / 1,448 |
+| 캐시된 스킨과 장비 4칸 합성 | 해당 없음 | 5.65 µs, 26,792 B/op |
+| 금 흉갑 트림 조회 및 스킨과 합성 | 조회만 395 ns, 1,512 B/op | 2.23 µs, 10,808 B/op |
+
+디스플레이와 아이템 정의 수가 줄었다. 슬롯 패딩과 플래그, 스킨 목록 복사 비용은 늘었다. 매 틱 합성할 필요가 없다. 측정값은 라이브러리 호출 스레드 할당량이며 플랫폼 스택 생성이나 네트워크 비용을 포함하지 않는다.
+
+### 재현과 자동 검증
+
+```powershell
+.\gradlew.bat clean checkLicenses test check build :library:javadoc :test-plugin:build :library:publishAllPublicationsToVerificationRepository "-PclientDir=.gradle/research" --rerun-tasks
+node verification/consumer/verify.mjs
+node verification/mctest/control.mjs connect key=f1 integration
+node verification/mctest/control.mjs capture
+java verification/CapeComparison.java
+```
+
+라이브러리 33개와 플러그인 2개, 라이선스 헤더 55개, Javadoc, Java 21 Gradle 메타데이터 및 POM 소비자의 일반·Shadow 실행을 통과했다. 개발자 가이드와 README의 Java 예제 13개도 JDK 21로 컴파일했다. 공식 1.21.4, 26.3, 26.4 JAR로 팩과 선택자를 검사했다. 기존 UV 순서 해시는 유지했다. 합성 아이템을 포함하는 팩의 기준 해시는 새 구조로 갱신했다. 클라이언트 준비와 기준 화면 비교 방법은 [MCTest 절차](mctest/README.md)를 따른다.
+
+---
+
+## 1.0.0 및 이전 검증 기록
+
+아래는 당시의 분리형 구현과 테스트 결과다. 현재 API와 디스플레이 수는 위의 2.0.0-SNAPSHOT 절을 기준으로 한다.
+
 2026년 12월 15일 기준. 라이브러리 1.0.0의 로컬 빌드와 Paper 전시를 검증했다. 외부 게시, 릴리스 생성, 원격 푸시를 하지 않았다.
 
 ## 플레이어 태그 13종과 망토 검증

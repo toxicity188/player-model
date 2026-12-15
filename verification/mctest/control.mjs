@@ -80,7 +80,7 @@ async function integration(events) {
     await command("list", "pm_player");
     await command("spawn pm_player", "skin=classic");
     const initial = await ids();
-    assert.equal(initial.length, 62);
+    assert.equal(initial.length, 16);
     await command("skin ModelTester", "skin=ModelTester");
     await command("sync", "skin=ModelTester");
     await command("equip head rpg:aegis", "HEAD rpg:aegis");
@@ -108,16 +108,18 @@ async function integration(events) {
     assert.equal((await events()).split("PMTest pack SUCCESSFULLY_LOADED").length, 2);
     await command("remove", "제거 완료");
     assert.deepEqual(await ids(), []);
-    console.log("Same 62 display UUIDs across edits, zero after remove");
+    console.log("Same 16 display UUIDs across edits, zero after remove");
 
     await step("diamond_stride");
     await wait(5200);
-    const probe = (await events()).match(/Gallery diamond_stride moved 12 max error (\S+)/);
-    assert.ok(probe && Number(probe[1]) < 0.0001, "Overlapping layer transforms");
-    assert.ok((await events()).includes("Gallery tracker diamond_stride pairs 12"));
+    const probe = (await events()).match(/Gallery diamond_stride moved 12 limb displays (\d+)/);
+    assert.equal(Number(probe?.[1]), 12, "Animated limb displays");
+    const animated = await ids();
     console.log(probe[0]);
     await step("shot=pm-overlap");
     await step("cape_reference");
+    const original = await ids();
+    assert.equal(animated.length, original.length);
     const capture = async (view, name) => {
         await step("camera " + view);
         await wait(650);
@@ -129,7 +131,8 @@ async function integration(events) {
     await step("camera preview");
     await command("spawn pm_steve", "skin=classic");
     const steve = await ids();
-    assert.equal(steve.length, 68);
+    assert.equal(steve.length, original.length);
+    assert.equal(steve.length, 15);
     await command("cape file:sample", "cape=file:sample");
     for (const view of ["back", "front", "side"]) await capture(view, "cape-" + view);
     await command("equip chest diamond", "CHEST minecraft:diamond");
@@ -146,6 +149,13 @@ async function integration(events) {
     await command("cape file:missing", "PMTest 오류");
     await command("info", "cape=file:sample");
     await command("cape clear", "cape=-");
+    await command("equip legs diamond", "LEGS minecraft:diamond");
+    await command("equip feet gold", "FEET minecraft:gold");
+    assert.deepEqual(await ids(), steve);
+    await step("camera preview");
+    await command("spawn pm_player", "skin=classic");
+    const attachments = await ids();
+    await command("skin file:slim slim", "skin=file:slim/SLIM");
     await command("equip legs diamond", "LEGS minecraft:diamond");
     await command("equip feet gold", "FEET minecraft:gold");
     await command("head carved_pumpkin", "HEAD minecraft:carved_pumpkin");
@@ -173,10 +183,10 @@ async function integration(events) {
     await command("trim chest rpg:filigree gold", "trim=rpg:filigree/minecraft:gold");
     await capture("angle", "pm-combination");
     await command("reset", "skin=classic");
-    assert.deepEqual(await ids(), steve);
+    assert.deepEqual(await ids(), attachments);
     await command("remove", "제거 완료");
     assert.deepEqual(await ids(), []);
-    console.log("All 13 player tags, same 68 display UUIDs, zero after remove");
+    console.log("All 13 player tags, same 15 display UUIDs, zero after remove");
 
     const root = new URL("../../test-plugin/run/plugins/PlayerModelTest/player-assets/assets/pmprobe/", import.meta.url);
     const equipment = new URL("equipment/", root);
@@ -215,7 +225,7 @@ async function integration(events) {
         await writeFile(file, "{");
         await command("reload", "PMTest 오류");
         await command("info", "HEAD pmprobe:nested/crest");
-        assert.equal((await ids()).length, 68);
+        assert.equal((await ids()).length, 15);
     } finally {
         await unlink(secondCape);
         await unlink(file);
@@ -317,8 +327,8 @@ async function gallery(mode) {
                 await wait(440);
                 await step("shot=" + scene + "-" + frame);
             }
-            const result = (await events()).slice(start).match(/Gallery (\w+) moved (\d+) max error (\S+)/);
-            if (result?.[1] !== scene || Number(result[2]) !== 12 || !(Number(result[3]) < 0.0001)) {
+            const result = (await events()).slice(start).match(/Gallery (\w+) moved (\d+) limb displays (\d+)/);
+            if (result?.[1] !== scene || Number(result[2]) !== 12 || Number(result[3]) !== 12) {
                 throw Error(scene + " failed: " + (result?.[0] ?? "missing motion samples"));
             }
             console.log(result[0]);
@@ -333,7 +343,7 @@ async function gallery(mode) {
         await step(scene);
         if (!(await events()).includes("Gallery scene " + scene + " displays")) throw Error("Missing scene " + scene);
         if (/^(aegis|ranger|arcanist|rpg)(_|$)/.test(scene)) {
-            const count = scene === "rpg" ? 72 : scene.endsWith("_slots") ? 60 : 24;
+            const count = scene === "rpg" ? 36 : scene.endsWith("_slots") ? 48 : 12;
             if (!(await events()).split(/\r?\n/).some(line => line.endsWith("Gallery scene " + scene + " displays " + count))) {
                 throw Error("Expected " + count + " displays for " + scene);
             }
