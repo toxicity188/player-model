@@ -15,6 +15,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.MalformedJsonException;
 import org.jetbrains.annotations.ApiStatus;
 
 import java.awt.image.BufferedImage;
@@ -55,9 +56,8 @@ public final class Inputs {
 
     public static JsonObject json(byte[] bytes) {
         if (bytes.length > LIMIT) throw new IllegalArgumentException("Oversized JSON");
-        try (var reader = new JsonReader(new StringReader(new String(bytes, StandardCharsets.UTF_8)))) {
+        try (var reader = new BoundedReader(bytes)) {
             reader.setStrictness(Strictness.STRICT);
-            reader.setNestingLimit(128);
             var result = JsonParser.parseReader(reader).getAsJsonObject();
             if (reader.peek() != JsonToken.END_DOCUMENT) {
                 throw new IllegalArgumentException("Trailing JSON");
@@ -65,6 +65,43 @@ public final class Inputs {
             return result;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    // Minecraft 1.21.4 ships Gson 2.11, before JsonReader.setNestingLimit.
+    private static final class BoundedReader extends JsonReader {
+        private int depth;
+
+        private BoundedReader(byte[] bytes) {
+            super(new StringReader(new String(bytes, StandardCharsets.UTF_8)));
+        }
+
+        private void enter() throws MalformedJsonException {
+            if (++depth > 128) throw new MalformedJsonException("JSON nesting limit reached at " + getPath());
+        }
+
+        @Override
+        public void beginArray() throws IOException {
+            enter();
+            super.beginArray();
+        }
+
+        @Override
+        public void beginObject() throws IOException {
+            enter();
+            super.beginObject();
+        }
+
+        @Override
+        public void endArray() throws IOException {
+            super.endArray();
+            depth--;
+        }
+
+        @Override
+        public void endObject() throws IOException {
+            super.endObject();
+            depth--;
         }
     }
 

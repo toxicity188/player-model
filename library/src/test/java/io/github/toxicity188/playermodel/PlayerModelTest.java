@@ -9,6 +9,7 @@ package io.github.toxicity188.playermodel;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonSyntaxException;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.internal.Inputs;
@@ -45,6 +46,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class PlayerModelTest {
     private static final PlayerModel MODEL = PlayerModel.builder().build();
+
+    @Test
+    void limitsJsonNestingAcrossObjectsAndArrays() {
+        var prefix = "{\"a\":" + "[".repeat(126);
+        var suffix = "]".repeat(126) + "}";
+        assertDoesNotThrow(() -> Inputs.json((prefix + "{},{}" + suffix).getBytes(StandardCharsets.UTF_8)));
+        var deep = (prefix + "{\"b\":[]}" + suffix).getBytes(StandardCharsets.UTF_8);
+        assertThrows(JsonSyntaxException.class, () -> Inputs.json(deep));
+    }
 
     @Test
     void skinPixelOrderMatchesOriginalPresets() {
