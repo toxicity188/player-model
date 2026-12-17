@@ -58,7 +58,6 @@ paperPluginYaml {
 
 tasks.runServer {
     minecraftVersion("26.3")
-    build(277)
     downloadPlugins {
         github("toxicity188", "BetterModel", "3.8.0", "bettermodel-3.8.0-paper.jar")
         github("ViaVersion", "ViaVersion", "5.13.0", "ViaVersion-5.13.0.jar")

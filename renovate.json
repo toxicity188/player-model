@@ -1,0 +1,20 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "extends": [
+        "config:recommended"
+    ],
+    "ignoreDeps": [
+        "org.jetbrains:annotations",
+        "io.papermc.paper:paper-api",
+        "net.fabricmc.fabric-loom",
+        "net.fabricmc.fabric-api:fabric-api",
+        "com.mojang:minecraft"
+    ],
+    "packageRules": [
+        {
+            "matchManagers": ["github-actions"],
+            "matchDepNames": ["java-jdk"],
+            "enabled": false
+        }
+    ]
+}

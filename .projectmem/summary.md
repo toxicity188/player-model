@@ -1,6 +1,6 @@
 # projectmem - player-model
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-17_
 
 ## Project purpose
 Compile player skins, armor and static Blockbench equipment into modern Minecraft resource-pack entries and immutable per-limb item data. Java 21, MIT. The library has no server or rendering-engine dependency.
@@ -20,8 +20,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - ...and 41 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...5 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Use BetterModel 3.8.0 steve roll in the test plugin only. Create a separate ModelRenderer with the original bone hierarchy and animations, attach PlayerModel skin and armor to a single DummyTracker, and compare joint positions during motion.
+- ...6 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - After user approval, remove synthetic gallery skin and old knight demos. Use Blockbench Java Wide and Slim templates in classic, slim and skins, local client Steve/Alex for portraits, and Steve with and without overlays. Keep library regression tests.
 - Use the selected texture variant as the armor material for matching a darker trim, falling back to the asset ID only without a variant. Keep model paths SHA-256 based and CMD tint indices outside geometry cache keys.
 - Default to short minecraft identifiers across item JSON, references and CMD using one per-build policy. Keep canonical keys and support omitMinecraftNamespace(false) for old pack bytes. Export raw vanilla paths as a validated in-memory snapshot without writing editable directories.
@@ -36,6 +35,7 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - Keep cape independent of PlayerLimb and Wing. Encode 372 RGB colors from 64x32 or 64x64. BetterModel owns cape visibility, download and offsets. Use the 3.8.0 steve renderer copy with slot children in tests only.
 - Use one limb item with a skin gate, slim gate, independent per-limb slot gates, selectors and nonoverlapping dye/trim prefixes before pixel colors. Keep cape and wings separate. Target 2.0.0-SNAPSHOT for incompatible changes.
 - Redesign the three RPG examples for Java desktop with roughly one pixel per model unit on 128×128 atlases, vanilla lighting and cutouts. Keep the 12 rigid joints, slot bindings, embedded base and fixed detail, with dusk and filigree on binding 0.
+- User deferred Paper 26.4 because BetterModel cannot load there. Use 26.3.build.+ for the API, Paper 26.3 with automatic build selection, gallery263 and ViaVersion. Keep MCTest Loom at 1.19-SNAPSHOT. Exclude Paper and Loom from Renovate.
 
 ## Notes
 - New feature: Add DisplayContext API [library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java]
@@ -50,26 +50,26 @@ Compile player skins, armor and static Blockbench equipment into modern Minecraf
 - PlayerModel 2.0.0 reference armor review in verification/REPORT.md. Aegis 25 cubes, Ranger 25, Arcanist 30. All 128×128. MCTest 26.4 passed 15 motion scenes and the gallery ZIP measured 4,007,920 B. All 37 tests passed with three client JARs. Compiled 13 Java examples against Central 2.0.0 and...
 
 ## Key files
-- `1.21.4`
-- `26.3`
-- `3.8.0`
-- `26.4`
-- `104.0`
+- `verification/REPORT.md`
+- `library/src/main/java/io/github/toxicity188/playermodel/PlayerModel.java`
+- `README.md`
 - `library/build.gradle.kts`
-- `rootProject.files`
-- `trim_base.png`
-- `3.9.0`
-- `net.minecraft.commands.synchronization.ArgumentTypeInfos`
-- `initial.png`
-- `5.13.0`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerTag.java`
+- `skin.json`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/Reference.java`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/GalleryPlugin.java`
+- `library/src/main/java/io/github/toxicity188/playermodel/pack/Pack.java`
+- `library/src/main/java/io/github/toxicity188/playermodel/equipment/Equipment.java`
+- `1.21.4/26.3/26.4`
+- `26.3/26.4`
+- `library/src/main/java/io/github/toxicity188/playermodel/model/DisplayContext.java`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/Preview.java`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PlayerState.java`
+- `test-plugin/src/main/java/io/github/toxicity188/playermodel/demo/integration/PackBridge.java`
+- `docs/publishing.md`
+- `.github/workflows/build.yml`
+- `gradle/libs.versions.toml`
 - `BetterModel/build.zip`
-- `PlayerModelTest.onEnable`
-- `elytra.png`
-- `secondfront.png`
-- `secondfoldback.png`
-- `ref1.png`
-- `head2.png`
-- `spread2.png`
 
 ## Open questions
 - None logged yet.

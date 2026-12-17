@@ -28,7 +28,7 @@ npm.cmd ci --prefix verification/mctest --ignore-scripts
    Run `node verification/mctest/control.mjs connect key=f1 rotations` on a fresh client for the six rotation screenshots. The plugin compiles the same [crest](rotations.bbmodel) in two namespaces. Compare LEGACY in FIXED (`rotation_fixed`) and third-person left hand (`rotation_left`) with FREE (`rotation_xyz`) from the front and side. Compare silhouette and placement separately from face brightness.
 7. Run `node verification/mctest/control.mjs quit` and type `stop` in the Paper console. Inspect server and client logs for model, texture, pack and command errors. Compare the recorded SHA-1 and number of successful loads for the entire selection sequence. Different BetterModel configuration or assets can change the combined hash.
 
-The original 26.4 Paper experiment failed during BetterModel command registration. The pinned 26.3 server with ViaVersion is intentional. Do not open an existing 26.4 world on 26.3. The run task selects a separate `gallery263` world.
+The original 26.4 Paper experiment failed during BetterModel command registration. The run task selects the latest Paper 26.3 build and uses ViaVersion for the 26.4 client. Do not open an existing 26.4 world on 26.3. The run task selects a separate `gallery263` world.
 
 ## BetterModel integration
 

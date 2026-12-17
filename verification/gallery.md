@@ -1,10 +1,10 @@
 # Reproduce the gallery
 
-Follow [the MCTest guide](mctest/README.md). The run task uses Paper 26.3 build 277 with [BetterModel 3.8.0](https://github.com/toxicity188/BetterModel/releases/tag/3.8.0) and [ViaVersion 5.13.0](https://github.com/ViaVersion/ViaVersion/releases/tag/5.13.0) for the 26.4 client. See [NOTICE](../NOTICE) for attributions. Do not redistribute downloaded clients or extracted vanilla assets.
+Follow [the MCTest guide](mctest/README.md). The run task selects the latest Paper 26.3 build with [BetterModel 3.8.0](https://github.com/toxicity188/BetterModel/releases/tag/3.8.0) and [ViaVersion 5.13.0](https://github.com/ViaVersion/ViaVersion/releases/tag/5.13.0) for the 26.4 client. See [NOTICE](../NOTICE) for attributions. Do not redistribute downloaded clients or extracted vanilla assets.
 
 ## BetterModel 직접 테스트
 
-[로컬 서버 실행 절차](mctest/README.md)에 따라 `./gradlew.bat :test-plugin:runServer --no-configuration-cache`를 실행한다. Paper 26.3-277과 BetterModel 3.8.0을 사용한다. 기본 클라이언트는 26.4다. 26.3 클라이언트라면 시작 전에 `PLAYERMODEL_CLIENT=26.3`을 설정한다. BetterModel의 `player-animation` 모듈을 켠다. 이 서버는 오프라인 모드이므로 루프백에서만 사용한다. 허용 목록에 본인의 닉네임을 추가하고 같은 컴퓨터에서 `127.0.0.1:25584`로 접속한다.
+[로컬 서버 실행 절차](mctest/README.md)에 따라 `./gradlew.bat :test-plugin:runServer --no-configuration-cache`를 실행한다. Paper 26.3의 최신 빌드와 BetterModel 3.8.0을 사용한다. 기본 클라이언트는 26.4다. 26.3 클라이언트라면 시작 전에 `PLAYERMODEL_CLIENT=26.3`을 설정한다. BetterModel의 `player-animation` 모듈을 켠다. 이 서버는 오프라인 모드이므로 루프백에서만 사용한다. 허용 목록에 본인의 닉네임을 추가하고 같은 컴퓨터에서 `127.0.0.1:25584`로 접속한다.
 
 `/pmtest pack`을 실행하고 팩을 수락한다. 채팅에 `SUCCESSFULLY_LOADED`가 나타나면 `/pmtest spawn`을 실행한다. 각 플레이어에게 자신의 모델 한 개만 보인다. 앞쪽 2.5블록을 비워 둔다. 같은 모델에서 스킨, 슬롯, 재질, 애니메이션을 바꿀 수 있다. `info`의 `#` 뒤 값은 현재 트래커를 구분하는 진단값이다.
 
