@@ -139,17 +139,22 @@ final class Reference {
     }
 
     private static final class MotionCheck {
+        /** Number of ticks sampled before reporting how many limb displays moved. */
+        private static final int SAMPLE_TICKS = 90;
+
         private final Map<PlayerLimb, Vector3f> first = new EnumMap<>(PlayerLimb.class);
         private final Set<PlayerLimb> moved = EnumSet.noneOf(PlayerLimb.class);
         private int ticks;
 
         void sample(String scene, Map<PlayerLimb, RenderedBone> joints, Logger logger) {
-            if (++ticks > 90) return;
+            if (++ticks > SAMPLE_TICKS) return;
             joints.forEach((limb, joint) -> {
                 var rotation = joint.worldRotation();
                 if (first.computeIfAbsent(limb, ignored -> rotation).distance(rotation) > 0.01F) moved.add(limb);
             });
-            if (ticks == 90) logger.info("Gallery " + scene + " moved " + moved.size() + " limb displays " + joints.size());
+            if (ticks == SAMPLE_TICKS) {
+                logger.info("Gallery " + scene + " moved " + moved.size() + " limb displays " + joints.size());
+            }
         }
     }
 
@@ -157,8 +162,8 @@ final class Reference {
         var profile = ModelProfile.of(
             new ModelProfileInfo(UUID.fromString(cape ? "b0539d66-85e4-457c-a16e-480166cd3a16" : "b0539d66-85e4-457c-a16e-480166cd3a15"), "Gallery"),
             new ModelProfileSkin(
-                URI.create("http://127.0.0.1:25585/skin.png"),
-                cape ? URI.create("http://127.0.0.1:25585/cape.png") : null,
+                URI.create(GalleryPlugin.BASE_URL + GalleryPlugin.SKIN_PATH),
+                cape ? URI.create(GalleryPlugin.BASE_URL + GalleryPlugin.CAPE_PATH) : null,
                 false,
                 ""
             )

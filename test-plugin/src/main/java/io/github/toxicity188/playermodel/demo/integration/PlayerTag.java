@@ -7,6 +7,7 @@
 
 package io.github.toxicity188.playermodel.demo.integration;
 
+import io.github.toxicity188.playermodel.demo.GalleryPlugin;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
@@ -134,7 +135,7 @@ record PlayerTag(
         }
         if (cape != null) {
             var stack = item(cape);
-            if (armored) stack.offset().set(0, 0, -1F / 16);
+            if (armored) stack.offset().set(0, 0, -1F / GalleryPlugin.PIXELS_PER_BLOCK);
             items.put(CAPE, stack);
         }
         if (head != null) {
@@ -177,9 +178,9 @@ record PlayerTag(
         var item = ITEMS.getOrDefault(context.source(), Map.of()).get(this);
         if (item == null) item = previous.isAir() ? previous : previous.asAir();
         // Set the transform even on the initial air stack, before the first animation tick.
-        if (wing != null) item.scale().set(0.9375F);
-        if (this == HAT) item.scale().set(0.59F);
-        if (this == SKULL) item.scale().set(1.18F);
+        if (wing != null) item.scale().set(GalleryPlugin.WING_SCALE);
+        if (this == HAT) item.scale().set(GalleryPlugin.HAT_SCALE);
+        if (this == SKULL) item.scale().set(GalleryPlugin.SKULL_SCALE);
         return item;
     }
 }

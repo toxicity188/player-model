@@ -24,9 +24,16 @@ import java.util.Map;
 import java.util.Set;
 
 final class CubeRotationGroups {
+    /** Maximum quaternion distance for treating two fixed rotations as equal. */
     private static final double EPSILON = 1e-10;
+    /** Largest connected group eligible for the bounded cover search. */
     private static final int MAX_COMPONENT = 256;
+    /** Search states available for one rotation grouping pass. */
     private static final int MAX_STATES = 50_000;
+    /** Bits per component in the packed key, including the endpoint for exactly one. */
+    private static final int CELL_BITS = 13;
+    /** The low bits divide the unit interval into cells. The high bit holds the endpoint. */
+    private static final int CELL_SCALE = 1 << (CELL_BITS - 1);
     private static final List<Element> ELEMENTS = elements();
     private final Map<Long, List<Candidate>> cells = new HashMap<>();
     private final List<Candidate> candidates = new ArrayList<>();
@@ -86,7 +93,7 @@ final class CubeRotationGroups {
         return rotations;
     }
 
-    static List<Placement> group(List<Blockbench.Cube> cubes) {
+    static List<Placement> group(List<BlockbenchCompiler.Cube> cubes) {
         var rotations = cubes.stream()
             .map(cube -> cube.transform().getNormalizedRotation(new Quaterniond()).normalize())
             .toList();
@@ -102,7 +109,7 @@ final class CubeRotationGroups {
         return direct;
     }
 
-    private List<Placement> solve(List<Blockbench.Cube> cubes, List<Quaterniond> rotations) {
+    private List<Placement> solve(List<BlockbenchCompiler.Cube> cubes, List<Quaterniond> rotations) {
         var order = Comparator.comparingDouble(Quaterniond::w)
             .thenComparingDouble(Quaterniond::x)
             .thenComparingDouble(Quaterniond::y)
@@ -184,7 +191,7 @@ final class CubeRotationGroups {
     }
 
     private static int cell(double value) {
-        return (int) (Math.abs(value) * 4096);
+        return (int) (Math.abs(value) * CELL_SCALE);
     }
 
     private static int first(double value) {
@@ -196,7 +203,7 @@ final class CubeRotationGroups {
     }
 
     private static long key(int x, int y, int z, int w) {
-        return (long) x << 39 | (long) y << 26 | (long) z << 13 | w;
+        return (long) x << (3 * CELL_BITS) | (long) y << (2 * CELL_BITS) | (long) z << CELL_BITS | w;
     }
 
     private static boolean sameRotation(Quaterniond a, Quaterniond b) {

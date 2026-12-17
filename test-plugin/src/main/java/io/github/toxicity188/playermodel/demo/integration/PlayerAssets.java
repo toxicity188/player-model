@@ -44,7 +44,16 @@ record PlayerAssets(
     List<ModelAsset> rigs
 ) {
     private static final Gson GSON = new GsonBuilder().setStrictness(Strictness.STRICT).disableHtmlEscaping().create();
+    /** Maximum bytes read from an individual local asset. */
     private static final int LIMIT = 8 << 20;
+    /** Number of pixels in a single row of trim palette colors. */
+    private static final int TRIM_COLORS = 8;
+    /** Suffix excluded from texture keys. */
+    private static final String PNG_SUFFIX = ".png";
+    /** Suffix excluded from rig identifiers. */
+    private static final String MODEL_SUFFIX = ".bbmodel";
+    /** Suffix excluded from equipment definition keys. */
+    private static final String DEFINITION_SUFFIX = ".json";
 
     private record Binding(
         String slot,
@@ -116,34 +125,39 @@ record PlayerAssets(
                 if (relative.getNameCount() == 2 && (relative.startsWith("skins") || relative.startsWith("capes"))
                     && name.matches("[a-z0-9_-]+\\.png")) {
                     var images = relative.startsWith("skins") ? skins : capes;
-                    var key = "file:" + name.substring(0, name.length() - 4);
-                    var image = png(read(root, file), 64, 64, name);
-                    if (image.getHeight() != 32 && image.getHeight() != 64) throw new IOException("Invalid height " + file);
+                    var key = "file:" + name.substring(0, name.length() - PNG_SUFFIX.length());
+                    var image = png(read(root, file), GalleryPlugin.IMAGE_SIZE, GalleryPlugin.IMAGE_SIZE, name);
+                    if (image.getHeight() != GalleryPlugin.SHORT_HEIGHT && image.getHeight() != GalleryPlugin.IMAGE_SIZE) {
+                        throw new IOException("Invalid height " + file);
+                    }
                     if (images.putIfAbsent(key, image) != null) throw new IOException("Reserved image " + file);
                 }
                 if (relative.startsWith(overrides)) {
                     files.put(relative.subpath(2, relative.getNameCount()).toString().replace('\\', '/'), read(root, file));
                     continue;
                 }
-                if (relative.getNameCount() == 2 && relative.startsWith("models") && name.endsWith(".bbmodel")) {
-                    rigs.add(ModelAsset.of(name.substring(0, name.length() - 8), read(root, file)));
+                if (relative.getNameCount() == 2 && relative.startsWith("models") && name.endsWith(MODEL_SUFFIX)) {
+                    rigs.add(ModelAsset.of(name.substring(0, name.length() - MODEL_SUFFIX.length()), read(root, file)));
                 }
                 if (relative.getNameCount() < 4 || !relative.startsWith("assets")) continue;
                 var kind = relative.getName(2).toString();
                 var path = relative.subpath(3, relative.getNameCount()).toString().replace('\\', '/');
                 var namespace = relative.getName(1).toString();
-                if (kind.equals("definitions") && name.endsWith(".json")) {
-                    var asset = ResourceKey.of(namespace, path.substring(0, path.length() - 5));
+                if (kind.equals("definitions") && name.endsWith(DEFINITION_SUFFIX)) {
+                    var asset = ResourceKey.of(namespace, path.substring(0, path.length() - DEFINITION_SUFFIX.length()));
                     try {
                         var json = new String(read(root, file), StandardCharsets.UTF_8);
                         for (var entry : GSON.fromJson(json, Binding[].class)) bind(root, builder, asset, entry);
                     } catch (RuntimeException e) {
                         throw new IllegalArgumentException(file + " " + e.getMessage(), e);
                     }
-                } else if (kind.equals("palettes") && name.endsWith(".png")) {
-                    var key = ResourceKey.of(namespace, path.substring(0, path.length() - 4));
-                    var image = png(read(root, file), 8, 1, file.toString());
-                    builder.trimPalette(key, IntStream.range(0, 8).map(x -> image.getRGB(x, 0) & 0xFFFFFF).boxed().toList());
+                } else if (kind.equals("palettes") && name.endsWith(PNG_SUFFIX)) {
+                    var key = ResourceKey.of(namespace, path.substring(0, path.length() - PNG_SUFFIX.length()));
+                    var image = png(read(root, file), TRIM_COLORS, 1, file.toString());
+                    builder.trimPalette(key, IntStream.range(0, TRIM_COLORS)
+                        .map(x -> image.getRGB(x, 0) & 0xFFFFFF)
+                        .boxed()
+                        .toList());
                 }
             }
         }

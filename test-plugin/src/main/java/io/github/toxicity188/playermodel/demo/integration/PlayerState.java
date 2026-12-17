@@ -7,6 +7,7 @@
 
 package io.github.toxicity188.playermodel.demo.integration;
 
+import io.github.toxicity188.playermodel.demo.GalleryPlugin;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
 import io.github.toxicity188.playermodel.model.CompiledParts;
@@ -42,6 +43,11 @@ record PlayerState(
     boolean slim,
     Map<EquipmentSlot, Worn> equipment
 ) {
+    /** Connect and read timeout in milliseconds for each remote player texture. */
+    private static final int TIMEOUT_MILLIS = 5_000;
+    /** Maximum downloaded PNG size in bytes, checked before decoding. */
+    private static final int MAX_PNG_BYTES = 1 << 20;
+
     record Worn(EquipmentData data, boolean glint) {}
 
     static PlayerState capture(Player player, boolean sync) {
@@ -128,14 +134,16 @@ record PlayerState(
         var url = URI.create("https://textures.minecraft.net" + skin.getPath()).toURL();
         var connection = (HttpURLConnection) url.openConnection();
         connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(5000);
-        connection.setReadTimeout(5000);
+        connection.setConnectTimeout(TIMEOUT_MILLIS);
+        connection.setReadTimeout(TIMEOUT_MILLIS);
         try {
-            if (connection.getResponseCode() != 200) throw new IOException("Skin HTTP " + connection.getResponseCode());
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Skin HTTP " + connection.getResponseCode());
+            }
             try (var input = connection.getInputStream()) {
-                var png = input.readNBytes(1048577);
-                if (png.length > 1048576) throw new IOException("Skin exceeds 1 MiB");
-                return PlayerAssets.png(png, 64, 64, name);
+                var png = input.readNBytes(MAX_PNG_BYTES + 1);
+                if (png.length > MAX_PNG_BYTES) throw new IOException("Skin exceeds 1 MiB");
+                return PlayerAssets.png(png, GalleryPlugin.IMAGE_SIZE, GalleryPlugin.IMAGE_SIZE, name);
             }
         } finally {
             connection.disconnect();

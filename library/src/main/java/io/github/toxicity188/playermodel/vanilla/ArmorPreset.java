@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-import static io.github.toxicity188.playermodel.pack.Pack.object;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.object;
 
 final class ArmorPreset {
     private ArmorPreset() {}

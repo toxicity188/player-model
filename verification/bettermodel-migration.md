@@ -5,9 +5,9 @@ PlayerModel 2.0.0은 기존 관절 하나에 `ModelData` 하나를 반환한다.
 ## 기존 구현과의 대조
 
 - [BetterModel 3.8.0 SkinManagerImpl](https://github.com/toxicity188/BetterModel/blob/af59125f8f9f49b734562deda1418b6adc7b9212/core/src/main/kotlin/kr/toxicity/model/manager/SkinManagerImpl.kt)은 ArmorModel JSON을 스킨 composite에 넣고 `shiftColor(9)`를 호출한다. 장비가 비었을 때에도 흰색 9칸을 채운다. [로컬 v3 소스](https://github.com/toxicity188/BetterModel/blob/d4569f5ff6683937eb6a5049e6687f16bea95c43/core/src/main/kotlin/kr/toxicity/model/manager/SkinManagerImpl.kt)에서도 같은 결합 경로를 확인했다.
-- [DynamicUV](https://github.com/toxicity188/DynamicUV/tree/f79e56d52a0b48875f55708d4d37a1921b8938ce)의 `UVModel`과 `UVIndexer`는 색상과 투명도 인덱스를 독립적으로 진행한다. [Skins](../library/src/main/java/io/github/toxicity188/playermodel/skin/Skins.java)는 픽셀 순서를 유지하고 색상 앞에 관절별 장비 공간을 예약한다. 가는 팔과 보통 팔은 같은 아이템에서 플래그로 선택한다.
-- [ArmorModel](https://github.com/toxicity188/ArmorModel/tree/cce06ff398a7d9e05f0f122d082050f148009d6e)의 `ArmorResource` 10종과 `ArmorCustomModelData`의 염색 1개, 트림 8색을 기준으로 삼았다. [Equipment](../library/src/main/java/io/github/toxicity188/playermodel/equipment/Equipment.java)는 장비 정의마다 필요한 추가 염색을 반영한다. 정의가 있는 슬롯만 관절에 배치한다. 바닐라 팔뚝에는 방어구가 없다.
-- [Pack](../library/src/main/java/io/github/toxicity188/playermodel/pack/Pack.java)은 관절마다 하나의 composite를 쓴다. 독립적인 condition과 select로 조합을 처리한다. 동일한 geometry의 parent와 텍스처별 child, 해시 경로와 순차 난독화를 유지한다. CMD 위치가 다른 경우에도 geometry를 공유하고 참조의 tint만 바꾼다.
+- [DynamicUV](https://github.com/toxicity188/DynamicUV/tree/f79e56d52a0b48875f55708d4d37a1921b8938ce)의 `UVModel`과 `UVIndexer`는 색상과 투명도 인덱스를 독립적으로 진행한다. [SkinCompiler](../library/src/main/java/io/github/toxicity188/playermodel/skin/SkinCompiler.java)는 픽셀 순서를 유지하고 색상 앞에 관절별 장비 공간을 예약한다. 가는 팔과 보통 팔은 같은 아이템에서 플래그로 선택한다.
+- [ArmorModel](https://github.com/toxicity188/ArmorModel/tree/cce06ff398a7d9e05f0f122d082050f148009d6e)의 `ArmorResource` 10종과 `ArmorCustomModelData`의 염색 1개, 트림 8색을 기준으로 삼았다. [EquipmentRegistry](../library/src/main/java/io/github/toxicity188/playermodel/equipment/EquipmentRegistry.java)의 `EquipmentCompiler`는 장비 정의마다 필요한 추가 염색을 반영한다. 정의가 있는 슬롯만 관절에 배치한다. 바닐라 팔뚝에는 방어구가 없다.
+- [PackBuilder](../library/src/main/java/io/github/toxicity188/playermodel/pack/PackBuilder.java)는 관절마다 하나의 composite를 쓴다. 독립적인 condition과 select로 조합을 처리한다. 동일한 geometry의 parent와 텍스처별 child, 해시 경로와 순차 난독화를 유지한다. CMD 위치가 다른 경우에도 geometry를 공유하고 참조의 tint만 바꾼다.
 
 ## 팩과 캐시
 

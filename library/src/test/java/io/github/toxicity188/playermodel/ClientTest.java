@@ -9,7 +9,7 @@ package io.github.toxicity188.playermodel;
 
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
@@ -41,7 +41,7 @@ class ClientTest {
             PlayerModelTest.closed(model);
             assertTrue(model.resources().stream()
                 .filter(file -> file.path().contains("/models/"))
-                .map(file -> Inputs.json(file.bytes()))
+                .map(file -> AssetReader.json(file.bytes()))
                 .anyMatch(json -> json.has("elements") && !json.has("textures")));
             var expected = version.equals("1.21.4")
                 ? "ba477af432ce34a73a9b28abee58f35fa11f56bf50be35dafbabdd6471e311b7"

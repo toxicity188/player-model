@@ -8,9 +8,9 @@
 package io.github.toxicity188.playermodel.vanilla;
 
 import com.google.gson.Gson;
-import io.github.toxicity188.playermodel.equipment.Equipment;
-import io.github.toxicity188.playermodel.internal.Inputs;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.equipment.EquipmentRegistry.EquipmentCompiler;
+import io.github.toxicity188.playermodel.internal.AssetReader;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
 import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
@@ -54,7 +54,14 @@ public final class VanillaAssets {
         "assets/[^/]+/(equipment/.+\\.json|textures/(entity/equipment/(humanoid(_leggings)?|wings)|"
             + "trims/entity/humanoid(_leggings)?|trims/color_palettes|palettes/trim)/.+\\.png|textures/palettes/trim_base.png)"
     );
+    /** Byte limit for the client download and, separately, all selected uncompressed resources. */
     private static final int ARCHIVE_LIMIT = 128 << 20;
+    /** Maximum entry count of the entire client archive before filtering. */
+    private static final int MAX_ARCHIVE_ENTRIES = 150_000;
+    /** Seconds allowed to establish a connection to the download server. */
+    private static final int CONNECT_TIMEOUT_SECONDS = 10;
+    /** Separate time budget in seconds for the HTTP response and the streamed body. */
+    private static final int DOWNLOAD_TIMEOUT_SECONDS = 30;
     private final String version;
     private final @Nullable Path jar;
     private final Map<String, byte[]> files;
@@ -133,7 +140,7 @@ public final class VanillaAssets {
         for (var entry : files.entrySet()) {
             byte[] bytes = entry.getValue();
             total += bytes.length;
-            if (!ASSET.matcher(entry.getKey()).matches() || bytes.length > Inputs.LIMIT || total > ARCHIVE_LIMIT) {
+            if (!ASSET.matcher(entry.getKey()).matches() || bytes.length > AssetReader.LIMIT || total > ARCHIVE_LIMIT) {
                 throw new IllegalArgumentException("Invalid or oversized asset " + entry.getKey());
             }
             var path = ResourceKey.of("asset", entry.getKey()).path();
@@ -161,7 +168,7 @@ public final class VanillaAssets {
      * @since 1.0.0
      */
     public @NotNull @Unmodifiable Map<String, PackResource> extract() {
-        return load(Inputs.DEFAULT_GSON).resources();
+        return load(AssetReader.DEFAULT_GSON).resources();
     }
 
     /**
@@ -178,7 +185,7 @@ public final class VanillaAssets {
      * @since 2.0.0
      */
     public @NotNull Map<String, byte[]> copyFiles() {
-        if (jar != null) return read(Inputs.DEFAULT_GSON);
+        if (jar != null) return read(AssetReader.DEFAULT_GSON);
         var copy = new TreeMap<String, byte[]>();
         files.forEach((path, bytes) -> copy.put(path, bytes.clone()));
         return copy;
@@ -193,26 +200,26 @@ public final class VanillaAssets {
      * @hidden
      */
     @ApiStatus.Internal
-    public void compile(Equipment.Compiler compiler, @Nullable String target) {
+    public void compile(EquipmentCompiler compiler, @Nullable String target) {
         if (target != null && !target.equals(version)) {
             throw new IllegalArgumentException("Client version mismatch: expected " + target + ", got " + version);
         }
         load(compiler.gson()).compile(compiler);
     }
 
-    private Vanilla load(Gson gson) {
-        return new Vanilla(gson, version, read(gson));
+    private VanillaEquipmentCompiler load(Gson gson) {
+        return new VanillaEquipmentCompiler(gson, version, read(gson));
     }
 
     private Map<String, byte[]> read(Gson gson) {
         if (jar == null) return files;
         var entries = new TreeMap<String, byte[]>();
         try (var zip = new ZipFile(jar.toFile())) {
-            if (zip.size() > 150000) throw new IOException("Too many client entries");
+            if (zip.size() > MAX_ARCHIVE_ENTRIES) throw new IOException("Too many client entries");
             var info = zip.getEntry("version.json");
             if (info != null) {
                 try (var stream = zip.getInputStream(info)) {
-                    var id = gson.fromJson(Inputs.json(Inputs.read(stream, Inputs.LIMIT)), ClientVersion.class).id();
+                    var id = gson.fromJson(AssetReader.json(AssetReader.read(stream, AssetReader.LIMIT)), ClientVersion.class).id();
                     if (!version.equals(id)) throw new IOException("Expected " + version + ", got " + id);
                 }
             }
@@ -224,7 +231,7 @@ public final class VanillaAssets {
                 if (!path.startsWith("assets/") || !asset.reset(path).matches()) continue;
                 path = ResourceKey.of("asset", path).path();
                 total += entry.getSize();
-                if (total > ARCHIVE_LIMIT || entry.getSize() < 0 || entry.getSize() > Inputs.LIMIT || entries.containsKey(path)) {
+                if (total > ARCHIVE_LIMIT || entry.getSize() < 0 || entry.getSize() > AssetReader.LIMIT || entries.containsKey(path)) {
                     throw new IOException("Duplicate or oversized client entry " + path);
                 }
                 try (var stream = zip.getInputStream(entry)) {
@@ -255,8 +262,8 @@ public final class VanillaAssets {
      * @since 1.0.0
      */
     public static @NotNull VanillaAssets download(@NotNull String version, @NotNull Path cacheDirectory) {
-        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
-            return download(version, cacheDirectory, Inputs.DEFAULT_GSON, http);
+        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build()) {
+            return download(version, cacheDirectory, AssetReader.DEFAULT_GSON, http);
         }
     }
 
@@ -287,14 +294,14 @@ public final class VanillaAssets {
         if (http.followRedirects() != HttpClient.Redirect.NEVER) {
             throw new IllegalArgumentException("Client downloads require redirects disabled");
         }
-        var gson = Inputs.schema(source);
+        var gson = AssetReader.schema(source);
         try {
-            var versions = gson.fromJson(Inputs.json(fetch(http, manifest, Inputs.LIMIT)), Manifest.class).versions();
+            var versions = gson.fromJson(AssetReader.json(fetch(http, manifest, AssetReader.LIMIT)), Manifest.class).versions();
             for (var meta : versions) {
                 if (!version.equals(Objects.requireNonNull(meta.id()))) continue;
-                var bytes = fetch(http, url(manifest, meta.url()), Inputs.LIMIT);
+                var bytes = fetch(http, url(manifest, meta.url()), AssetReader.LIMIT);
                 verify(bytes, meta.sha1());
-                var metadata = gson.fromJson(Inputs.json(bytes), Metadata.class);
+                var metadata = gson.fromJson(AssetReader.json(bytes), Metadata.class);
                 if (metadata.id() != null && !version.equals(metadata.id())) {
                     throw new IOException("Expected " + version + ", got " + metadata.id());
                 }
@@ -306,7 +313,7 @@ public final class VanillaAssets {
                 var path = cache.resolve(version + ".jar");
                 if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && Files.size(path) == size) {
                     try (var cached = Files.newInputStream(path)) {
-                        if (Pack.digest("SHA-1", Inputs.read(cached, (int) size)).equals(hash)) return fromJar(version, path);
+                        if (PackBuilder.digest("SHA-1", AssetReader.read(cached, (int) size)).equals(hash)) return fromJar(version, path);
                     }
                 }
                 var data = fetch(http, url(manifest, client.url()), (int) size);
@@ -339,20 +346,20 @@ public final class VanillaAssets {
     }
 
     private static void verify(byte[] bytes, String hash) throws IOException {
-        if (!Pack.digest("SHA-1", bytes).equals(hash)) throw new IOException("SHA-1 mismatch");
+        if (!PackBuilder.digest("SHA-1", bytes).equals(hash)) throw new IOException("SHA-1 mismatch");
     }
 
     private static byte[] fetch(HttpClient http, URI uri, int limit) throws IOException {
-        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).build();
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(DOWNLOAD_TIMEOUT_SECONDS)).build();
         try {
             var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (var input = response.body()) {
                 int status = response.statusCode();
                 if (status != 200) throw new IOException("HTTP " + status + " at " + uri);
                 // On Java 21 the request timeout ends when the stream becomes available.
-                var body = new FutureTask<>(() -> Inputs.read(input, limit));
+                var body = new FutureTask<>(() -> AssetReader.read(input, limit));
                 Thread.startVirtualThread(body);
-                return body.get(30, TimeUnit.SECONDS);
+            return body.get(DOWNLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
         } catch (ExecutionException e) {
             throw new IOException("Reading " + uri, e.getCause());

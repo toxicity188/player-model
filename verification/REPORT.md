@@ -1,5 +1,19 @@
 # PlayerModel 구현 및 검증 보고서
 
+## 2.0.0 내부 타입 이름 변경 검증
+
+2026년 12월 17일. [공개 타입 목록](../docs/README.md#public-packages)과 [BetterModel v3 소비 코드](https://github.com/toxicity188/BetterModel/tree/d830b57d9123085ddd1b6f625a6b396326a9bc78/core/src/main/kotlin/kr/toxicity/model/manager/playermodel)를 대조했다. Maven Central 2.0.0, 변경 전 커밋 `0b12947`, 변경 후 JAR의 공개 타입 14개와 빌더 2개를 `javap -protected -s`로 비교했다. 외부 계약은 동일하다. `@ApiStatus.Internal`인 `VanillaAssets.compile`의 매개변수 타입과 `CompiledParts` 생성자의 제네릭 인자만 바뀌었다. 이전 내부 타입을 직접 참조하는 코드는 호환 대상에서 제외한다.
+
+같은 클라이언트 JAR, Knight와 RPG 장비 세 벌, 합성 스킨과 망토를 사용했다. 세 빌드에서 순서대로 기록한 경로와 원본 리소스 바이트, 관절·날개별 모델 키와 CMD 네 목록이 모두 일치했다. 기본 장비, 염색, 트림, 슬롯 합성을 포함한다.
+
+| 클라이언트 | 회전 및 출력 설정 | 리소스 | ModelData |
+| --- | --- | ---: | ---: |
+| 1.21.4 | LEGACY, 기본 경로 | 2,911 | 1,779 |
+| 26.3 | LEGACY, 경로 난독화, 이진 오버레이 | 2,144 | 2,031 |
+| 26.4 | FREE, 기본 경로 | 2,925 | 2,031 |
+
+배포판으로 컴파일한 독립 소비자를 새 JAR에서 실행했다. 가이드 예제 13개의 Java 21 바이트코드가 일치했다. 클라이언트 파일을 포함한 테스트 37개, 라이선스, Javadoc, 빌드, Gradle 메타데이터와 POM별 일반·Shadow 소비자 검증이 통과했다. 퍼블리싱 없이 빌드 산출물을 검증 디렉터리에 복사했다. MCTest는 실행하지 않았다.
+
 ## 2.0.0 레퍼런스 아머와 사용자 가이드
 
 2026년 12월 15일. [Blockbench Minecraft Style Guide](https://www.blockbench.net/wiki/guides/minecraft-style-guide/)를 기준으로 큐브는 실루엣과 움직이는 부위에 배정했다. 금속은 짧은 반사광, 가죽은 갈색 계열의 명암, 로브는 세로 주름을 따라 계단식 색조 변화를 넣었다. Blockbench Desktop 5.2.4에서 [원본 세 벌](../test-plugin/src/main/resources/assets/rpg/equipment)을 Generic Model로 열어 UV와 착용 형태를 검토했다.
@@ -325,7 +339,7 @@ java -jar build/consumer/build/libs/consumer-all.jar examples build/consumer/cac
 
 ### 원본 대조
 
-- [DynamicUV UVMappedFace](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/library/src/main/java/kr/toxicity/library/dynamicuv/UVMappedFace.java)는 텍스처 순번과 면 방향, 위치, 픽셀 벡터를 MD5로 해싱해 36진수 이름을 만든다. `UVModel.BuildContext`가 모은 `UVByteBuilder`는 경로로 비교한다. 기존 PlayerModel은 매번 JSON을 만들고 UTF-8 직렬화와 SHA-256 계산을 마친 뒤 중복을 걸렀다. 이제 `Skins`는 면 방향과 양 끝 좌표로 픽셀을 비교한다. 기본 레이어는 순서가 있는 픽셀 목록, 외부 레이어는 픽셀별 불투명·반투명 모델 ID를 빌드 중 공유한다. `Pack`의 SHA-256 경로 규칙은 유지한다.
+- [DynamicUV UVMappedFace](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/library/src/main/java/kr/toxicity/library/dynamicuv/UVMappedFace.java)는 텍스처 순번과 면 방향, 위치, 픽셀 벡터를 MD5로 해싱해 36진수 이름을 만든다. `UVModel.BuildContext`가 모은 `UVByteBuilder`는 경로로 비교한다. 기존 PlayerModel은 매번 JSON을 만들고 UTF-8 직렬화와 SHA-256 계산을 마친 뒤 중복을 걸렀다. 이제 `SkinCompiler`는 면 방향과 양 끝 좌표로 픽셀을 비교한다. 기본 레이어는 순서가 있는 픽셀 목록, 외부 레이어는 픽셀별 불투명·반투명 모델 ID를 빌드 중 공유한다. `PackBuilder`의 SHA-256 경로 규칙은 유지한다.
 - [UVElement](https://github.com/toxicity188/DynamicUV/blob/f79e56d52a0b48875f55708d4d37a1921b8938ce/library/src/main/java/kr/toxicity/library/dynamicuv/UVElement.java)의 `shiftColor(-1)`처럼 한 픽셀의 두 분기는 같은 색 인덱스를 쓴다. 기본 RGB 뒤에 외부 RGB가 이어진다. float와 flag는 각각 0부터 시작한다. `range_dispatch`는 알파 0–63을 숨기고 64–191에 반투명, 192–255에 불투명 모델을 쓴다. `condition`은 알파가 0보다 크면 표시한다. DynamicUV의 누락 색 기본값 0과 PlayerModel의 흰색 기본값은 다르다. 정상 CMD는 모든 색을 채우며 기존 기본값도 보존했다.
 - [ArmorModel ArmorDataResult](https://github.com/toxicity188/ArmorModel/blob/cce06ff398a7d9e05f0f122d082050f148009d6e/library/src/main/java/kr/toxicity/library/armormodel/ArmorDataResult.java)는 염색 뒤에 팔레트 8색을 넣는다. PlayerModel도 색 0과 1–8을 사용한다. 추가 레이어 염색은 9부터다. `ArmorImageProcessor`의 회색 8구간과 달리 명시적 원본 팔레트가 있으면 원본 샘플로 매칭하며 반투명 마스크도 보존한다. 문자열 0·1·2는 장비·패턴·변형이다. 변형을 선택하면 해당 키를, 선택하지 않으면 장비 키를 트림 재질과 비교한다. 네임스페이스까지 같을 때만 `_darker`를 우선하고 없으면 기본 팔레트를 쓴다.
 - `Texture`와 `TrimTexture`의 기존 배열은 같은 인스턴스를 공유한 경우에만 같았다. 바닐라 마스크 재사용에는 유효했지만 따로 읽은 같은 PNG는 캐시에서 빗나갔다. 새 키는 해시를 보관하고 실제 바이트까지 비교한다. 같은 커스텀 마스크의 분리 결과를 재사용하며 바인딩별 덮을 면도 패턴마다 복제하지 않는다. 모델은 FIXED 회전, 면별 UV·틴트, 참조한 PNG를 포함해 비교하고 아이템의 CMD 틴트는 참조마다 설정한다.
@@ -442,7 +456,7 @@ node verification/mctest/control.mjs connect key=f1 capture
 
 ## 이전 검증 기록 — 아머 컴파일러 통합
 
-기존 경로에서 `Vanilla.armor`와 `Blockbench`는 각각 모델과 틴트를 생성했다. 이제 두 공급자가 `Equipment.Compiler.define`에 슬롯별 `Geometry`와 `Texture` 레이어를 등록한다. `TrimTexture`는 각 텍스처 번호에 대응하는 알파 마스크를 담는다. 외부 등록까지 마친 뒤 `Equipment.Definition`이 관절과 날개에 같은 방식으로 모델, 선택기, CMD 인덱스를 할당한다. 런타임 `Equipment.lookup`은 팩을 수정하지 않는다. 기존 ArmorModel `cce06ff398a7d9e05f0f122d082050f148009d6e`의 음영 분리와 아래에 기록한 회전·스킨 기준을 유지했다.
+기존 경로에서 `Vanilla.armor`와 `Blockbench`는 각각 모델과 틴트를 생성했다. 현재 `VanillaEquipmentCompiler`와 `BlockbenchCompiler`는 `EquipmentCompiler.define`에 슬롯별 `EquipmentGeometry`와 `EquipmentTexture` 레이어를 등록한다. `TrimTexture`는 각 텍스처 번호에 대응하는 알파 마스크를 담는다. 외부 등록까지 마친 뒤 `EquipmentDefinition`이 관절과 날개에 같은 방식으로 모델, 선택기, CMD 인덱스를 할당한다. 런타임 `EquipmentRegistry.lookup`은 팩을 수정하지 않는다. 기존 ArmorModel `cce06ff398a7d9e05f0f122d082050f148009d6e`의 음영 분리와 아래에 기록한 회전·스킨 기준을 유지했다.
 
 ### API와 호환성
 
@@ -575,7 +589,7 @@ var chest = model.equipment(EquipmentData.builder()
 
 BetterModel은 리로드 시 컴파일한 엔트리를 자체 팩에 합치고 해당 팩과 스냅샷을 함께 교체하면 된다. 플레이어 상태가 바뀌면 `ModelData.itemModel()`과 `strings()`, `colors()`, `floats()`, `flags()`를 전부 덮어쓴다. `part()`가 null이면 해당 디스플레이를 제거한다. 착용 해제는 `CompiledParts.EMPTY`로 표현한다. 날개는 `wings()`에서 읽는다. 스킨과 슬롯마다 디스플레이를 분리해 네이티브 glint가 스킨으로 번지지 않게 했다.
 
-컴파일 시 정규화한 Minecraft 요소와 재질 바인딩을 공통 `Pack`에서 출력한다. 동일 바이트는 SHA-256 기반 경로로 공유한다. 장비 선택은 슬롯·파츠별 아이템 정의의 문자열 분기와 연결했다. 색상 지정이 없는 기본 조회는 컴파일된 결과를 재사용한다. 다운로드, 파싱, PNG 처리는 런타임 조회 경로에 없다. 공개 결과에는 Gson 객체와 서버 타입이 없다.
+컴파일 시 정규화한 Minecraft 요소와 재질 바인딩을 공통 `PackBuilder`에서 출력한다. 동일 바이트는 SHA-256 기반 경로로 공유한다. 장비 선택은 슬롯·파츠별 아이템 정의의 문자열 분기와 연결했다. 색상 지정이 없는 기본 조회는 컴파일된 결과를 재사용한다. 다운로드, 파싱, PNG 처리는 런타임 조회 경로에 없다. 공개 결과에는 Gson 객체와 서버 타입이 없다.
 
 기존 BetterModel의 스킨 앞 아머 색상 9개는 제거했다. 스킨 색상은 0부터 시작한다. 장비 색상은 0이 염색, 1–8이 팔레트다. 서로 다른 기본 염색값이 여러 개이면 9부터 확장한다. DynamicUV의 면 순서와 U 우선 루프, 알파 3단계, 선택적 이진 플래그를 보존했다. ArmorModel의 종아리 한 모델에 있던 #1 레깅스 면과 #0 부츠 면을 슬롯별로 분리했다. 팔뚝용 바닐라 아머는 추가하지 않았다. 세부 이관 절차는 [README](../README.md)에 있다.
 

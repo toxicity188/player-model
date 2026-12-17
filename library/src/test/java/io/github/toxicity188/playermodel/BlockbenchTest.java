@@ -16,12 +16,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import static io.github.toxicity188.playermodel.pack.Pack.object;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.object;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -128,7 +128,7 @@ class BlockbenchTest {
             .setPrettyPrinting()
             .create();
         var builder = PlayerModel.builder().gson(gson);
-        var source = Inputs.json(Files.readAllBytes(Path.of("../examples/assets/example/equipment/knight.bbmodel")));
+        var source = AssetReader.json(Files.readAllBytes(Path.of("../examples/assets/example/equipment/knight.bbmodel")));
         var model = builder.equipment(ID, source.toString().getBytes(StandardCharsets.UTF_8)).build();
         PlayerModelTest.closed(model);
         var item = model.resources().stream().filter(file -> file.path().contains("/items/")).findFirst().orElseThrow();
@@ -176,13 +176,13 @@ class BlockbenchTest {
         var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
         var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, 0xFF003300);
-        var base = Inputs.png(image);
+        var base = AssetReader.encodePng(image);
         Files.write(folder.resolve("base.png"), base);
         image.setRGB(0, 0, 0xFFAA1177);
-        var variant = Inputs.png(image);
-        var variantHash = Pack.digest("SHA-256", variant);
+        var variant = AssetReader.encodePng(image);
+        var variantHash = PackBuilder.digest("SHA-256", variant);
         for (int i = 0; i < 8; i++) image.setRGB(i, 0, 0x80000000 | (224 - 32 * i) * 0x010101);
-        var mask = Inputs.png(image);
+        var mask = AssetReader.encodePng(image);
         Files.write(folder.resolve("trim.png"), mask);
 
         var source = model("base.png");
@@ -237,7 +237,7 @@ class BlockbenchTest {
         PlayerModelTest.closed(external);
         assertEquals(PlayerModelTest.fingerprint(authored), PlayerModelTest.fingerprint(external));
         var item = external.resources().stream().filter(resource -> resource.path().endsWith("/items/player/limb/head.json"))
-            .map(resource -> Inputs.json(resource.bytes()).getAsJsonObject("model").getAsJsonArray("models")
+            .map(resource -> AssetReader.json(resource.bytes()).getAsJsonObject("model").getAsJsonArray("models")
                 .get(1).getAsJsonObject().getAsJsonObject("on_true")).findFirst().orElseThrow();
         var models = item.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model").getAsJsonArray("models");
         var selector = models.get(0).getAsJsonObject();
@@ -245,7 +245,7 @@ class BlockbenchTest {
         var fallback = resourceModel(external, selector.getAsJsonObject("fallback").get("model").getAsString());
         var first = selector.getAsJsonArray("cases").get(0).getAsJsonObject().getAsJsonObject("model");
         var replacement = resourceModel(external, first.get("model").getAsString());
-        assertTrue(fallback.getAsJsonObject("textures").get("0").getAsString().endsWith(Pack.digest("SHA-256", base)));
+        assertTrue(fallback.getAsJsonObject("textures").get("0").getAsString().endsWith(PackBuilder.digest("SHA-256", base)));
         assertTrue(replacement.getAsJsonObject("textures").get("0").getAsString().endsWith(variantHash));
         for (var child : List.of(fallback, replacement)) {
             var bindings = child.getAsJsonObject("textures");
@@ -283,7 +283,7 @@ class BlockbenchTest {
         var key = ResourceKey.parse(reference);
         return model.resources().stream()
             .filter(resource -> resource.path().equals("assets/" + key.namespace() + "/models/" + key.path() + ".json"))
-            .map(resource -> Inputs.json(resource.bytes())).findFirst().orElseThrow();
+            .map(resource -> AssetReader.json(resource.bytes())).findFirst().orElseThrow();
     }
 
     @Test
@@ -291,9 +291,9 @@ class BlockbenchTest {
         var example = Files.readAllBytes(Path.of("..", "examples/assets/example/equipment/knight.bbmodel"));
         var image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, 0xFFFFFFFF);
-        var white = Inputs.png(image);
+        var white = AssetReader.encodePng(image);
         image.setRGB(0, 0, 0xFF000000);
-        var black = Inputs.png(image);
+        var black = AssetReader.encodePng(image);
         var first = ResourceKey.parse("test:first");
         var second = ResourceKey.parse("test:second");
         var paths = new HashSet<String>();
@@ -308,7 +308,7 @@ class BlockbenchTest {
         }
         var model = builder.build();
         var item = model.resources().stream().filter(file -> file.path().endsWith("/limb/head.json"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models")
+            .map(file -> AssetReader.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models")
                 .get(1).getAsJsonObject().getAsJsonObject("on_true")).findFirst().orElseThrow();
         var layers = item.getAsJsonArray("models");
         assertEquals(2, layers.size());
@@ -337,7 +337,7 @@ class BlockbenchTest {
     @Test
     void rejectsInvalidMaterialBindings() {
         var slot = EquipmentSlot.HEAD;
-        var png = Inputs.png(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB));
+        var png = AssetReader.encodePng(new BufferedImage(8, 4, BufferedImage.TYPE_INT_RGB));
         var examples = Path.of("..", "examples");
         assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().trimPalette(ID, List.of(1)));
         assertThrows(IllegalArgumentException.class, () -> PlayerModel.builder().texture(ID, slot, ID, 0, png).build());
@@ -352,7 +352,7 @@ class BlockbenchTest {
     @Test
     void inlineAndReferencedGroupsProduceTheSamePack(@TempDir Path root) throws IOException, NoSuchAlgorithmException {
         var folder = Files.createDirectories(root.resolve("assets/acme/equipment"));
-        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        Files.write(folder.resolve("a.png"), AssetReader.encodePng(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
         var file = folder.resolve("head.bbmodel");
         var json = model("a.png");
         var faces = json.getAsJsonArray("elements").get(0).getAsJsonObject().getAsJsonObject("faces");
@@ -388,7 +388,7 @@ class BlockbenchTest {
     @Test
     void legacyAndTaggedGroupsProduceIdenticalResources(@TempDir Path root) throws IOException, NoSuchAlgorithmException {
         var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
-        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        Files.write(folder.resolve("a.png"), AssetReader.encodePng(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
         var file = folder.resolve("knight.bbmodel");
         var json = model("a.png");
         var parent = json.getAsJsonArray("groups").get(1).getAsJsonObject();
@@ -407,7 +407,7 @@ class BlockbenchTest {
     @Test
     void nestedTagsKeepTransformsAndMergeSiblings(@TempDir Path root) throws IOException {
         var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
-        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        Files.write(folder.resolve("a.png"), AssetReader.encodePng(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
         var json = model("a.png");
         var groups = json.getAsJsonArray("groups");
         var parent = groups.get(1).getAsJsonObject();
@@ -453,7 +453,7 @@ class BlockbenchTest {
     @Test
     void conflictingAndUnboundTagsFail(@TempDir Path root) throws IOException {
         var folder = Files.createDirectories(root.resolve("assets/example/equipment"));
-        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        Files.write(folder.resolve("a.png"), AssetReader.encodePng(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
         var json = model("a.png");
         var group = json.getAsJsonArray("groups").get(1).getAsJsonObject();
         for (var name : List.of("ph_dyed_pc_mask", "px_mask", "cloth_ph_mask")) {
@@ -467,7 +467,7 @@ class BlockbenchTest {
     @Test
     void nestedRotationAndRelativePng(@TempDir Path root) throws IOException {
         var folder = Files.createDirectories(root.resolve("assets/acme/equipment/nested"));
-        Files.write(folder.resolve("a.png"), Inputs.png(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
+        Files.write(folder.resolve("a.png"), AssetReader.encodePng(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)));
         var path = folder.resolve("helm.bbmodel");
         var json = model("a.png");
         Files.writeString(path, json.toString());
@@ -485,7 +485,7 @@ class BlockbenchTest {
         assertEquals(6, face.getAsJsonArray("uv").get(3).getAsDouble());
         var baseline = builder.rotationMode(RotationMode.LEGACY).build();
         var fixed = baseline.resources().stream().filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes())).filter(model -> model.has("display")).findFirst().orElseThrow();
+            .map(file -> AssetReader.json(file.bytes())).filter(model -> model.has("display")).findFirst().orElseThrow();
         assertEquals(90, fixed.getAsJsonObject("display").getAsJsonObject("fixed").getAsJsonArray("rotation").get(2).getAsDouble(), 1e-7);
         var unrotated = fixed.getAsJsonArray("elements").get(0).getAsJsonObject();
         assertFalse(unrotated.has("rotation"));

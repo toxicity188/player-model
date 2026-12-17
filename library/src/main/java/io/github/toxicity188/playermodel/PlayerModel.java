@@ -8,22 +8,25 @@
 package io.github.toxicity188.playermodel;
 
 import com.google.gson.Gson;
-import io.github.toxicity188.playermodel.blockbench.Blockbench;
-import io.github.toxicity188.playermodel.equipment.Equipment;
+import io.github.toxicity188.playermodel.blockbench.BlockbenchCompiler;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
+import io.github.toxicity188.playermodel.equipment.EquipmentRegistry;
+import io.github.toxicity188.playermodel.equipment.EquipmentRegistry.EquipmentCompiler;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
+import io.github.toxicity188.playermodel.pack.PackBuilder.PackNaming;
 import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
+import io.github.toxicity188.playermodel.skin.SkinCompiler;
 import io.github.toxicity188.playermodel.skin.SkinLayer;
 import io.github.toxicity188.playermodel.skin.SkinType;
-import io.github.toxicity188.playermodel.skin.Skins;
 import io.github.toxicity188.playermodel.vanilla.VanillaAssets;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
@@ -58,27 +61,27 @@ import java.util.function.UnaryOperator;
  */
 public final class PlayerModel {
     private static final Set<SkinLayer> ALL = Set.copyOf(EnumSet.allOf(SkinLayer.class));
-    private final Skins skins;
-    private final Equipment equipment;
+    private final SkinCompiler skinCompiler;
+    private final EquipmentRegistry equipment;
     private final List<PackResource> resources;
 
     private PlayerModel(Builder builder) {
-        var pack = new Pack(
+        var pack = new PackBuilder(
             builder.namespace,
             builder.displayContexts,
-            builder.naming != null ? builder.naming : Pack.Naming.defaults(builder.obfuscate),
+            builder.naming != null ? builder.naming : PackNaming.defaults(builder.obfuscate),
             builder.gson,
             builder.omitMinecraftNamespace
         );
-        var compiler = new Equipment.Compiler(pack, builder.rotationMode);
+        var compiler = new EquipmentCompiler(pack, builder.rotationMode);
         if (builder.vanilla != null) {
             builder.vanilla.compile(compiler, builder.version);
         }
-        for (var root : builder.directories) Blockbench.directory(compiler, root);
-        for (var source : builder.sources) Blockbench.compile(compiler, source.asset, source.data);
+        for (var root : builder.directories) BlockbenchCompiler.compileDirectory(compiler, root);
+        for (var source : builder.sources) BlockbenchCompiler.compile(compiler, source.asset, source.data);
         builder.materials.forEach(input -> input.accept(compiler));
-        equipment = new Equipment(compiler);
-        skins = new Skins(pack, builder.binary, compiler, equipment.layouts());
+        equipment = new EquipmentRegistry(compiler);
+        skinCompiler = new SkinCompiler(pack, builder.binaryOverlays, compiler, equipment.layouts());
         resources = pack.resources();
     }
 
@@ -128,7 +131,7 @@ public final class PlayerModel {
      * @since 1.0.0
      */
     public @NotNull CompiledParts skin(@NotNull BufferedImage image, @NotNull SkinType type, @NotNull Set<SkinLayer> layers) {
-        return skins.encode(image, type, layers);
+        return skinCompiler.encode(image, type, layers);
     }
 
     /**
@@ -142,7 +145,7 @@ public final class PlayerModel {
      * @since 1.0.0
      */
     public @NotNull ModelData cape(@NotNull BufferedImage image) {
-        return skins.cape(image);
+        return skinCompiler.cape(image);
     }
 
     /**
@@ -215,7 +218,7 @@ public final class PlayerModel {
         return equipment.palettes();
     }
 
-    private record Source(
+    private record BlockbenchSource(
         ResourceKey asset,
         byte[] data
     ) {}
@@ -227,17 +230,17 @@ public final class PlayerModel {
      */
     public static final class Builder {
         private final List<Path> directories = new ArrayList<>();
-        private final List<Source> sources = new ArrayList<>();
-        private final List<Consumer<Equipment.Compiler>> materials = new ArrayList<>();
+        private final List<BlockbenchSource> sources = new ArrayList<>();
+        private final List<Consumer<EquipmentCompiler>> materials = new ArrayList<>();
         private String namespace = "playermodel";
         private @Nullable String version;
         private RotationMode rotationMode = RotationMode.LEGACY;
         private List<DisplayContext> displayContexts = List.of(DisplayContext.FIXED);
-        private @Nullable Pack.Naming naming;
+        private @Nullable PackNaming naming;
         private boolean obfuscate;
         private @Nullable VanillaAssets vanilla;
-        private boolean binary;
-        private Gson gson = Inputs.DEFAULT_GSON;
+        private boolean binaryOverlays;
+        private Gson gson = AssetReader.DEFAULT_GSON;
         private boolean omitMinecraftNamespace = true;
 
         private Builder() {}
@@ -377,7 +380,7 @@ public final class PlayerModel {
             @NotNull UnaryOperator<String> models,
             @NotNull UnaryOperator<String> items
         ) {
-            naming = new Pack.Naming(
+            naming = new PackNaming(
                 Objects.requireNonNull(textures),
                 Objects.requireNonNull(models),
                 Objects.requireNonNull(items)
@@ -394,7 +397,7 @@ public final class PlayerModel {
          */
         @Contract(value = "_ -> this", mutates = "this")
         public @NotNull Builder binaryOverlays(boolean value) {
-            binary = value;
+            binaryOverlays = value;
             return this;
         }
 
@@ -435,8 +438,8 @@ public final class PlayerModel {
          */
         @Contract(value = "_, _ -> this", mutates = "this")
         public @NotNull Builder equipment(@NotNull ResourceKey asset, byte @NotNull [] bytes) {
-            if (bytes.length > Inputs.LIMIT) throw new IllegalArgumentException("Oversized model " + asset);
-            sources.add(new Source(Objects.requireNonNull(asset), bytes.clone()));
+            if (bytes.length > AssetReader.LIMIT) throw new IllegalArgumentException("Oversized model " + asset);
+            sources.add(new BlockbenchSource(Objects.requireNonNull(asset), bytes.clone()));
             return this;
         }
 
@@ -452,7 +455,7 @@ public final class PlayerModel {
         @Contract(value = "_, _ -> this", mutates = "this, param2")
         public @NotNull Builder equipment(@NotNull ResourceKey asset, @NotNull InputStream stream) {
             try {
-                return equipment(asset, Inputs.read(stream, Inputs.LIMIT));
+                return equipment(asset, AssetReader.read(stream, AssetReader.LIMIT));
             } catch (IOException e) {
                 throw new UncheckedIOException("Reading " + asset, e);
             }
@@ -509,7 +512,7 @@ public final class PlayerModel {
         }
 
         private static byte[] copyTexture(byte[] png) {
-            if (png.length > Inputs.LIMIT) throw new IllegalArgumentException("Oversized PNG");
+            if (png.length > AssetReader.LIMIT) throw new IllegalArgumentException("Oversized PNG");
             return png.clone();
         }
 
@@ -524,7 +527,7 @@ public final class PlayerModel {
          */
         public @NotNull Builder trimPalette(@NotNull ResourceKey key, @NotNull List<Integer> colors) {
             var snapshot = List.copyOf(colors);
-            if (snapshot.size() != 8) throw new IllegalArgumentException("Expected eight trim colors");
+            if (snapshot.size() != CustomModelDataLayout.TRIM_COLORS) throw new IllegalArgumentException("Expected eight trim colors");
             snapshot.forEach(ModelData::checkColor);
             materials.add(compiler -> compiler.palette(key, snapshot));
             return this;

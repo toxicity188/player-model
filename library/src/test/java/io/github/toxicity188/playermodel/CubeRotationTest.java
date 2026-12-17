@@ -12,10 +12,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import io.github.toxicity188.playermodel.model.RotationMode;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -37,7 +37,7 @@ class CubeRotationTest {
     private static final double RAD = Math.PI / 180;
 
     private static JsonObject fixture() throws IOException {
-        return Inputs.json(Files.readAllBytes(Path.of("../verification/mctest/rotations.bbmodel")));
+        return AssetReader.json(Files.readAllBytes(Path.of("../verification/mctest/rotations.bbmodel")));
     }
 
     private static List<JsonObject> models(PlayerModel.Builder builder, JsonObject source) {
@@ -45,7 +45,7 @@ class CubeRotationTest {
             .equipment(ResourceKey.parse("example:crest"), source.toString().getBytes(StandardCharsets.UTF_8))
             .build().resources().stream()
             .filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes()))
+            .map(file -> AssetReader.json(file.bytes()))
             .filter(model -> model.getAsJsonObject("textures").has("1"))
             .toList();
     }
@@ -229,10 +229,10 @@ class CubeRotationTest {
 
         var gui = builder.rotationMode(RotationMode.LEGACY).displayContexts(DisplayContext.GUI).obfuscate(false).build();
         var file = gui.resources().stream()
-            .filter(entry -> entry.path().contains("/models/") && Inputs.json(entry.bytes()).has("display"))
+            .filter(entry -> entry.path().contains("/models/") && AssetReader.json(entry.bytes()).has("display"))
             .findFirst().orElseThrow();
-        assertEquals(Set.of("gui"), Inputs.json(file.bytes()).getAsJsonObject("display").keySet());
-        assertTrue(file.path().endsWith("/" + Pack.digest("SHA-256", file.bytes()) + ".json"));
+        assertEquals(Set.of("gui"), AssetReader.json(file.bytes()).getAsJsonObject("display").keySet());
+        assertTrue(file.path().endsWith("/" + PackBuilder.digest("SHA-256", file.bytes()) + ".json"));
     }
 
     private static Vector3d corner(JsonObject cube, int bits) {

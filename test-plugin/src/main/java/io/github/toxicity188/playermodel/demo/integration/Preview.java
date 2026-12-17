@@ -7,6 +7,7 @@
 
 package io.github.toxicity188.playermodel.demo.integration;
 
+import io.github.toxicity188.playermodel.demo.GalleryPlugin;
 import io.github.toxicity188.playermodel.demo.integration.PlayerState.Worn;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
@@ -61,7 +62,7 @@ final class Preview {
         tracker = renderer.create(BukkitAdapter.adapt(position));
         try {
             reset();
-            tracker.update(TrackerUpdateAction.brightness(15, 15));
+        tracker.update(TrackerUpdateAction.brightness(GalleryPlugin.FULL_BRIGHTNESS, GalleryPlugin.FULL_BRIGHTNESS));
             tracker.spawn(BukkitAdapter.adapt(player));
         } catch (RuntimeException | Error e) {
             close();

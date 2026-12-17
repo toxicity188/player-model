@@ -21,6 +21,7 @@ import org.bukkit.entity.Player;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -33,11 +34,13 @@ import java.util.logging.Level;
 import java.util.zip.ZipOutputStream;
 
 final class PackBridge {
+    /** Path served to clients for the current integration pack. */
+    private static final String PACK_PATH = "/pmtest.zip";
     static final UUID ID = UUID.fromString("b731ead6-70ee-4da5-a300-a110b953f024");
 
     record Snapshot(PlayerAssets assets, Map<String, ModelRenderer> models, byte[] zip, byte[] hash) {
         void send(Player player) {
-            player.addResourcePack(ID, "http://127.0.0.1:25585/pmtest.zip", hash, "PlayerModel", false);
+            player.addResourcePack(ID, GalleryPlugin.BASE_URL + PACK_PATH, hash, "PlayerModel", false);
         }
     }
 
@@ -69,14 +72,14 @@ final class PackBridge {
             bus.subscribe(plugin::isEnabled, ModelAssetsEvent.class, this::models),
             bus.subscribe(plugin::isEnabled, PluginEndReloadEvent.class, this::finishStartup)
         );
-        host.createContext("/pmtest.zip", exchange -> {
+        host.createContext(PACK_PATH, exchange -> {
             try (exchange) {
                 var snapshot = current;
                 if (snapshot == null) {
-                    exchange.sendResponseHeaders(503, -1);
+                    exchange.sendResponseHeaders(HttpURLConnection.HTTP_UNAVAILABLE, -1);
                     return;
                 }
-                exchange.sendResponseHeaders(200, snapshot.zip.length);
+                exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, snapshot.zip.length);
                 exchange.getResponseBody().write(snapshot.zip);
             }
         });

@@ -12,7 +12,7 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
@@ -168,12 +168,17 @@ public record BlockbenchData(
         @Nullable Double rotation
     ) {}
 
+    /** Maximum absolute value accepted for numeric Blockbench geometry and UV fields. */
+    private static final int MAX_MAGNITUDE = 65_536;
+    /** Maximum number of texture entries in one document, including trim masks. */
+    private static final int MAX_TEXTURES = 128;
+
     private static final JsonDeserializer<Double> NUMBER = (json, type, context) -> {
         if (!json.isJsonPrimitive() || !json.getAsJsonPrimitive().isNumber()) {
             throw new IllegalArgumentException("Expected number");
         }
         double number = json.getAsDouble();
-        if (!Double.isFinite(number) || Math.abs(number) > 65536) {
+        if (!Double.isFinite(number) || Math.abs(number) > MAX_MAGNITUDE) {
             throw new IllegalArgumentException("Invalid number " + json);
         }
         return number;
@@ -181,17 +186,17 @@ public record BlockbenchData(
 
     public static BlockbenchData parse(Gson source, byte[] bytes) {
         var gson = source.newBuilder().registerTypeAdapter(Double.class, NUMBER).create();
-        var input = Inputs.json(bytes);
+        var input = AssetReader.json(bytes);
         var data = gson.fromJson(input, Document.class);
         var version = data.meta.version;
         if (!version.matches("[45]\\.\\d+(\\.\\d+)?")) {
             throw new IllegalArgumentException("Unsupported Blockbench " + version);
         }
-        if (data.textures.size() > 128) throw new IllegalArgumentException("Too many textures");
+        if (data.textures.size() > MAX_TEXTURES) throw new IllegalArgumentException("Too many textures");
         var resolver = new Resolver(gson, version.startsWith("5."));
         for (var texture : input.getAsJsonArray("textures")) {
             var object = texture.getAsJsonObject();
-            Inputs.rejectNulls(object, "uuid", "uv_width", "uv_height");
+            AssetReader.rejectNulls(object, "uuid", "uv_width", "uv_height");
             if (object.has("uuid")) resolver.register(object);
         }
         for (var element : data.elements) {
@@ -268,11 +273,11 @@ public record BlockbenchData(
         private Cube cube(String id, JsonObject cube) {
             try {
                 var properties = properties(cube);
-                Inputs.rejectNulls(cube, "inflate");
+                AssetReader.rejectNulls(cube, "inflate");
                 for (var face : cube.getAsJsonObject("faces").entrySet()) {
                     var value = face.getValue().getAsJsonObject();
                     if (!value.has("texture")) throw new IllegalArgumentException("Missing texture");
-                    Inputs.rejectNulls(value, "rotation");
+                    AssetReader.rejectNulls(value, "rotation");
                 }
                 return new Cube(properties, gson.fromJson(cube, Geometry.class));
             } catch (RuntimeException e) {
@@ -286,7 +291,7 @@ public record BlockbenchData(
         }
 
         private Properties properties(JsonObject object) {
-            Inputs.rejectNulls(object, "rotation", "origin");
+            AssetReader.rejectNulls(object, "rotation", "origin");
             return gson.fromJson(object, Properties.class);
         }
     }

@@ -24,7 +24,7 @@ import java.util.TreeSet;
  * @hidden
  */
 @ApiStatus.Internal
-public final class Geometry {
+public final class EquipmentGeometry {
     public final Map<PlayerLimb, List<Batch>> limbs = new EnumMap<>(PlayerLimb.class);
     public final Map<Wing, List<Batch>> wings = new EnumMap<>(Wing.class);
     public final Map<Integer, UV> bindings = new TreeMap<>();
@@ -34,6 +34,7 @@ public final class Geometry {
      *
      * @param width horizontal UV extent
      * @param height vertical UV extent
+     * @hidden
      */
     public record UV(
         double width,
@@ -47,6 +48,7 @@ public final class Geometry {
      * @param rotation display rotation in degrees, or an empty list for identity
      * @param bindings distinct texture indices referenced by the faces, in ascending order
      * @param faceOrder ordered face names per element, since JSON object equality ignores key order
+     * @hidden
      */
     public record Batch(
         JsonArray elements,

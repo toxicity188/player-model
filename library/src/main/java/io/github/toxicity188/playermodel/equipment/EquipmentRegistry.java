@@ -10,15 +10,15 @@ package io.github.toxicity188.playermodel.equipment;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import io.github.toxicity188.playermodel.internal.Inputs;
-import io.github.toxicity188.playermodel.internal.Layout;
-import io.github.toxicity188.playermodel.internal.Layout.Channel;
+import io.github.toxicity188.playermodel.internal.AssetReader;
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout;
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout.SlotLayout;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.model.Wing;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
@@ -39,7 +39,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
-import static io.github.toxicity188.playermodel.pack.Pack.object;
+import static io.github.toxicity188.playermodel.internal.CustomModelDataLayout.TRIM_COLORS;
+import static io.github.toxicity188.playermodel.internal.CustomModelDataLayout.TRIM_OFFSET;
+import static io.github.toxicity188.playermodel.internal.CustomModelDataLayout.VARIANT_OFFSET;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.object;
 
 /**
  * Compiles equipment selectors and stores their runtime lookup table.
@@ -47,7 +50,7 @@ import static io.github.toxicity188.playermodel.pack.Pack.object;
  * @hidden
  */
 @ApiStatus.Internal
-public final class Equipment {
+public final class EquipmentRegistry {
     private record Key(
         ResourceKey asset,
         EquipmentSlot slot
@@ -61,20 +64,21 @@ public final class Equipment {
         Set<ResourceKey> trims
     ) {}
 
-    private static final Integer WHITE = 0xFFFFFF;
+    /** Reuse one boxed neutral tint when filling missing dye and palette entries. */
+    private static final Integer WHITE = CustomModelDataLayout.NEUTRAL_TINT;
     private final Map<EquipmentSlot, Map<ResourceKey, Entry>> entries = new EnumMap<>(EquipmentSlot.class);
     private final Map<ResourceKey, List<Integer>> palettes;
     private final Map<ResourceKey, Set<EquipmentSlot>> slots;
-    private final Map<PlayerLimb, Layout> layouts;
+    private final Map<PlayerLimb, CustomModelDataLayout> layouts;
     private final boolean omitMinecraftNamespace;
 
-    public Equipment(Compiler compiler) {
+    public EquipmentRegistry(EquipmentCompiler compiler) {
         omitMinecraftNamespace = compiler.pack.omitMinecraftNamespace;
         palettes = Map.copyOf(compiler.palettes);
         var registered = new HashMap<ResourceKey, Set<EquipmentSlot>>();
         for (var slot : EquipmentSlot.values()) entries.put(slot, new HashMap<>());
-        layouts = compiler.allocate();
-        compiler.definitions.values().forEach(Definition::compile);
+        layouts = compiler.allocateLayouts();
+        compiler.definitions.values().forEach(EquipmentDefinition::compile);
         compiler.writeModels();
         var wings = new EnumMap<Wing, ResourceKey>(Wing.class);
         compiler.wings.forEach((wing, cases) -> {
@@ -105,7 +109,7 @@ public final class Equipment {
         slots = Map.copyOf(registered);
     }
 
-    public Map<PlayerLimb, Layout> layouts() {
+    public Map<PlayerLimb, CustomModelDataLayout> layouts() {
         return layouts;
     }
 
@@ -162,25 +166,25 @@ public final class Equipment {
 
     private ModelData part(PlayerLimb limb, EquipmentSlot slot, List<String> keys, List<Integer> colors) {
         var layout = layouts.get(limb);
-        var channel = layout.slots().get(slot);
-        var flags = new Boolean[layout.overlays()];
+        var slotLayout = layout.slots().get(slot);
+        var flags = new Boolean[layout.overlayFlagOffset()];
         Arrays.fill(flags, false);
-        flags[channel.flag()] = true;
-        if (channel.index() == 0) return new ModelData(layout.key(), keys, colors, List.of(), List.of(flags));
-        var strings = new String[channel.string() + keys.size()];
+        flags[slotLayout.flagIndex()] = true;
+        if (slotLayout.index() == 0) return new ModelData(layout.key(), keys, colors, List.of(), List.of(flags));
+        var strings = new String[slotLayout.stringOffset() + keys.size()];
         Arrays.fill(strings, "");
-        for (int i = 0; i < keys.size(); i++) strings[channel.string() + i] = keys.get(i);
-        var values = new Integer[channel.color() + colors.size()];
+        for (int i = 0; i < keys.size(); i++) strings[slotLayout.stringOffset() + i] = keys.get(i);
+        var values = new Integer[slotLayout.colorOffset() + colors.size()];
         Arrays.fill(values, WHITE);
-        for (int i = 0; i < colors.size(); i++) values[channel.color() + i] = colors.get(i);
+        for (int i = 0; i < colors.size(); i++) values[slotLayout.colorOffset() + i] = colors.get(i);
         return new ModelData(layout.key(), List.of(strings), List.of(values), List.of(), List.of(flags));
     }
 
     private static List<Integer> colors(List<Integer> defaults, Integer dye, List<Integer> palette) {
-        var values = new Integer[8 + Math.max(1, defaults.size())];
+        var values = new Integer[TRIM_COLORS + Math.max(1, defaults.size())];
         values[0] = dye != null ? dye : defaults.isEmpty() ? WHITE : defaults.getFirst();
-        for (int i = 0; i < 8; i++) values[i + 1] = palette == null ? WHITE : palette.get(i);
-        for (int i = 1; i < defaults.size(); i++) values[8 + i] = dye == null ? defaults.get(i) : dye;
+        for (int i = 0; i < TRIM_COLORS; i++) values[i + 1] = palette == null ? WHITE : palette.get(i);
+        for (int i = 1; i < defaults.size(); i++) values[TRIM_COLORS + i] = dye == null ? defaults.get(i) : dye;
         return List.of(values);
     }
 
@@ -189,40 +193,40 @@ public final class Equipment {
      *
      * @hidden
      */
-    public static final class Compiler {
-        private final Pack pack;
+    public static final class EquipmentCompiler {
+        private final PackBuilder pack;
         private final RotationMode rotationMode;
         private final Map<ResourceKey, List<Integer>> palettes = new TreeMap<>();
         private final Map<Wing, Map<ResourceKey, Layers>> wings = new EnumMap<>(Wing.class);
         private final Map<PlayerLimb, Map<EquipmentSlot, Map<ResourceKey, Layers>>> items = new EnumMap<>(PlayerLimb.class);
-        private final Map<PlayerLimb, Layout> layouts = new EnumMap<>(PlayerLimb.class);
-        private final Map<Key, Definition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
-        private final Map<Texture.Png, String> images = new HashMap<>();
-        private final Map<Texture.Png, TrimTexture> masks = new HashMap<>();
-        private final Map<Geometry.Batch, Map<Bindings, Material>> models = new LinkedHashMap<>();
-        private final Map<List<Geometry.Batch>, Map<Integer, List<Geometry.Batch>>> trimGeometry = new HashMap<>();
-        private final Map<Overlay, JsonObject> overlays = new HashMap<>();
+        private final Map<PlayerLimb, CustomModelDataLayout> layouts = new EnumMap<>(PlayerLimb.class);
+        private final Map<Key, EquipmentDefinition> definitions = new TreeMap<>(Comparator.comparing(Key::asset).thenComparing(Key::slot));
+        private final Map<EquipmentTexture.Png, String> images = new HashMap<>();
+        private final Map<EquipmentTexture.Png, TrimTexture> masks = new HashMap<>();
+        private final Map<EquipmentGeometry.Batch, Map<Bindings, Material>> models = new LinkedHashMap<>();
+        private final Map<List<EquipmentGeometry.Batch>, Map<Integer, List<EquipmentGeometry.Batch>>> trimGeometry = new HashMap<>();
+        private final Map<TrimSelectorKey, JsonObject> trimSelectors = new HashMap<>();
 
-        public Compiler(Pack pack, RotationMode rotationMode) {
+        public EquipmentCompiler(PackBuilder pack, RotationMode rotationMode) {
             this.pack = pack;
             this.rotationMode = rotationMode;
         }
 
-        private Map<PlayerLimb, Layout> allocate() {
+        private Map<PlayerLimb, CustomModelDataLayout> allocateLayouts() {
             for (var limb : PlayerLimb.values()) {
                 var widths = new EnumMap<EquipmentSlot, Integer>(EquipmentSlot.class);
                 for (var definition : definitions.values()) {
                     if (!definition.geometry.limbs.containsKey(limb)) continue;
-                    widths.merge(definition.key.slot, 8 + Math.max(1, definition.dyes.size()), Math::max);
+                    widths.merge(definition.key.slot, TRIM_COLORS + Math.max(1, definition.dyes.size()), Math::max);
                 }
-                var slots = new EnumMap<EquipmentSlot, Channel>(EquipmentSlot.class);
+                var slots = new EnumMap<EquipmentSlot, SlotLayout>(EquipmentSlot.class);
                 int offset = 0;
                 for (var entry : widths.entrySet()) {
-                    slots.put(entry.getKey(), new Channel(slots.size(), offset));
+                    slots.put(entry.getKey(), new SlotLayout(slots.size(), offset));
                     offset += entry.getValue();
                 }
                 var key = pack.itemKey("limb/" + limb.name().toLowerCase(Locale.ROOT));
-                layouts.put(limb, new Layout(key, Map.copyOf(slots), offset));
+                layouts.put(limb, new CustomModelDataLayout(key, Map.copyOf(slots), offset));
                 items.put(limb, new EnumMap<>(EquipmentSlot.class));
             }
             return Map.copyOf(layouts);
@@ -259,10 +263,10 @@ public final class Equipment {
             return pack.composite(models);
         }
 
-        public void append(PlayerLimb limb, JsonArray models) {
+        public void appendSelectors(PlayerLimb limb, JsonArray models) {
             items.get(limb).forEach((slot, cases) -> {
-                var channel = layouts.get(limb).slots().get(slot);
-                models.add(pack.condition(channel.flag(), selector(channel.string(), cases), pack.empty()));
+                var slotLayout = layouts.get(limb).slots().get(slot);
+                models.add(pack.condition(slotLayout.flagIndex(), selector(slotLayout.stringOffset(), cases), pack.empty()));
             });
         }
 
@@ -274,11 +278,11 @@ public final class Equipment {
             return rotationMode;
         }
 
-        private String image(Texture.Png png) {
+        private String texturePath(EquipmentTexture.Png png) {
             return images.computeIfAbsent(png, key -> pack.texture(key.bytes));
         }
 
-        private JsonObject model(Geometry.Batch batch, Map<Integer, Texture.Png> textures, int tint) {
+        private JsonObject model(EquipmentGeometry.Batch batch, Map<Integer, EquipmentTexture.Png> textures, int tint) {
             var materials = models.computeIfAbsent(batch, ignored -> new LinkedHashMap<>());
             // Allocate texture names in registration order, before grouping models by geometry.
             var material = materials.computeIfAbsent(new Bindings(textures), key ->
@@ -303,16 +307,21 @@ public final class Equipment {
             if (palettes.putIfAbsent(key, colors) != null) throw new IllegalArgumentException("Duplicate trim palette " + key);
         }
 
-        public Definition define(ResourceKey asset, EquipmentSlot slot, Geometry geometry, List<Texture> layers) {
+        public EquipmentDefinition define(
+            ResourceKey asset,
+            EquipmentSlot slot,
+            EquipmentGeometry geometry,
+            List<EquipmentTexture> layers
+        ) {
             var key = new Key(asset, slot);
-            var definition = new Definition(this, key, geometry, layers);
+            var definition = new EquipmentDefinition(this, key, geometry, layers);
             if (definitions.putIfAbsent(key, definition) != null) {
                 throw new IllegalArgumentException("Duplicate equipment " + asset + " in " + slot);
             }
             return definition;
         }
 
-        private Definition definition(ResourceKey asset, EquipmentSlot slot) {
+        private EquipmentDefinition definition(ResourceKey asset, EquipmentSlot slot) {
             var definition = definitions.get(new Key(asset, slot));
             if (definition == null) throw new IllegalArgumentException("Unknown equipment " + asset + " in " + slot);
             return definition;
@@ -320,27 +329,27 @@ public final class Equipment {
 
         public void texture(ResourceKey asset, EquipmentSlot slot, ResourceKey variant, int binding, byte[] png) {
             var definition = definition(asset, slot);
-            definition.validate(binding, png);
+            definition.validateTexture(binding, png);
             var images = definition.variants.computeIfAbsent(variant, ignored -> new TreeMap<>());
-            if (images.putIfAbsent(binding, new Texture.Png(png)) != null) {
+            if (images.putIfAbsent(binding, new EquipmentTexture.Png(png)) != null) {
                 throw new IllegalArgumentException("Duplicate texture " + variant + " #" + binding + " on " + definition.key);
             }
         }
 
         public void trimTexture(ResourceKey asset, EquipmentSlot slot, ResourceKey pattern, int binding, byte[] png) {
             var definition = definition(asset, slot);
-            var image = definition.validate(binding, png);
-            var mask = masks.computeIfAbsent(new Texture.Png(png), ignored -> TrimTexture.split(image, List.of()));
+            var image = definition.validateTexture(binding, png);
+            var mask = masks.computeIfAbsent(new EquipmentTexture.Png(png), ignored -> TrimTexture.split(image, List.of()));
             definition.trim(pattern, binding, mask);
         }
     }
 
-    private record Bindings(Map<Integer, Texture.Png> textures) {
-        JsonObject json(Compiler compiler, int first) {
+    private record Bindings(Map<Integer, EquipmentTexture.Png> textures) {
+        JsonObject json(EquipmentCompiler compiler, int first) {
             var bindings = new JsonObject();
-            var particle = compiler.image(textures.get(first));
+            var particle = compiler.texturePath(textures.get(first));
             if (textures.size() > 1) bindings.addProperty("particle", particle);
-            textures.forEach((index, png) -> bindings.addProperty(index.toString(), compiler.image(png)));
+            textures.forEach((index, png) -> bindings.addProperty(index.toString(), compiler.texturePath(png)));
             if (textures.size() == 1) bindings.addProperty("particle", particle);
             return bindings;
         }
@@ -357,9 +366,9 @@ public final class Equipment {
     ) {}
 
     // Equal geometry and masks share the selector across materials, including vanilla armor.
-    private record Overlay(
-        Channel channel,
-        List<Geometry.Batch> batches,
+    private record TrimSelectorKey(
+        SlotLayout slotLayout,
+        List<EquipmentGeometry.Batch> batches,
         Map<ResourceKey, Map<Integer, TrimTexture>> trims
     ) {}
 
@@ -368,16 +377,21 @@ public final class Equipment {
      *
      * @hidden
      */
-    public static final class Definition {
-        private final Compiler compiler;
+    public static final class EquipmentDefinition {
+        private final EquipmentCompiler compiler;
         private final Key key;
-        private final Geometry geometry;
-        private final List<Texture> layers;
-        private final Map<ResourceKey, Map<Integer, Texture.Png>> variants = new TreeMap<>();
+        private final EquipmentGeometry geometry;
+        private final List<EquipmentTexture> layers;
+        private final Map<ResourceKey, Map<Integer, EquipmentTexture.Png>> variants = new TreeMap<>();
         private final Map<ResourceKey, Map<Integer, TrimTexture>> trims = new TreeMap<>();
         private final List<Integer> dyes = new ArrayList<>();
 
-        private Definition(Compiler compiler, Key key, Geometry geometry, List<Texture> layers) {
+        private EquipmentDefinition(
+            EquipmentCompiler compiler,
+            Key key,
+            EquipmentGeometry geometry,
+            List<EquipmentTexture> layers
+        ) {
             this.compiler = compiler;
             this.key = key;
             this.geometry = geometry;
@@ -387,12 +401,12 @@ public final class Equipment {
             }
         }
 
-        private BufferedImage validate(int binding, byte[] png) {
+        private BufferedImage validateTexture(int binding, byte[] png) {
             var uv = geometry.bindings.get(binding);
             if (uv == null) throw new IllegalArgumentException("Unknown binding #" + binding + " on " + key);
             BufferedImage image;
             try {
-                image = Inputs.image(png);
+                image = AssetReader.decodePng(png);
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException("Reading #" + binding + " on " + key + ": " + e.getMessage(), e);
             }
@@ -411,22 +425,22 @@ public final class Equipment {
 
         private void compile() {
             geometry.limbs.forEach((limb, batches) -> {
-                var channel = compiler.layouts.get(limb).slots().get(key.slot);
+                var slotLayout = compiler.layouts.get(limb).slots().get(key.slot);
                 compiler.items.get(limb).computeIfAbsent(key.slot, ignored -> new TreeMap<>())
-                    .put(key.asset, register(channel, batches));
+                    .put(key.asset, registerLayers(slotLayout, batches));
             });
             geometry.wings.forEach((wing, batches) ->
                 compiler.wings.computeIfAbsent(wing, ignored -> new TreeMap<>())
-                    .put(key.asset, register(new Channel(0, 0), batches)));
+                    .put(key.asset, registerLayers(new SlotLayout(0, 0), batches)));
         }
 
-        private Layers register(Channel channel, List<Geometry.Batch> batches) {
+        private Layers registerLayers(SlotLayout slotLayout, List<EquipmentGeometry.Batch> batches) {
             var models = new JsonArray();
             for (int i = 0; i < layers.size(); i++) {
                 var layer = layers.get(i);
                 if (i == 0 && !variants.isEmpty()) {
                     var defaults = new JsonArray();
-                    appendBase(defaults, channel, batches, layer, Map.of());
+                    appendBase(defaults, slotLayout, batches, layer, Map.of());
                     var cases = new JsonArray();
                     variants.forEach((variant, images) -> {
                         var changed = batches.stream().flatMap(batch -> batch.bindings().stream())
@@ -434,35 +448,39 @@ public final class Equipment {
                         if (!changed) return;
                         var value = variant.format(compiler.pack.omitMinecraftNamespace);
                         var variantModels = new JsonArray();
-                        appendBase(variantModels, channel, batches, layer, images);
+                        appendBase(variantModels, slotLayout, batches, layer, images);
                         cases.add(object("when", value, "model", compiler.pack.composite(variantModels)));
                     });
                     if (!cases.isEmpty()) {
-                        models.add(compiler.pack.select(channel.string() + 2, cases, compiler.pack.composite(defaults)));
+                        models.add(compiler.pack.select(
+                            slotLayout.stringOffset() + VARIANT_OFFSET,
+                            cases,
+                            compiler.pack.composite(defaults)
+                        ));
                     } else {
                         models.addAll(defaults);
                     }
                 } else {
-                    appendBase(models, channel, batches, layer, Map.of());
+                    appendBase(models, slotLayout, batches, layer, Map.of());
                 }
             }
             if (trims.isEmpty()) return new Layers(models, null);
-            var overlay = new Overlay(channel, batches, trims);
-            var selector = compiler.overlays.computeIfAbsent(overlay, ignored -> trimSelector(channel, batches));
+            var selectorKey = new TrimSelectorKey(slotLayout, batches, trims);
+            var selector = compiler.trimSelectors.computeIfAbsent(selectorKey, ignored -> trimSelector(slotLayout, batches));
             return new Layers(models, selector);
         }
 
         private void appendBase(
             JsonArray models,
-            Channel channel,
-            List<Geometry.Batch> batches,
-            Texture layer,
-            Map<Integer, Texture.Png> replacements
+            SlotLayout slotLayout,
+            List<EquipmentGeometry.Batch> batches,
+            EquipmentTexture layer,
+            Map<Integer, EquipmentTexture.Png> replacements
         ) {
             int dye = dyes.indexOf(layer.dye());
-            int tint = dye < 0 ? -1 : channel.color() + (dye == 0 ? 0 : 8 + dye);
+            int tint = dye < 0 ? -1 : slotLayout.colorOffset() + (dye == 0 ? 0 : TRIM_COLORS + dye);
             for (var batch : batches) {
-                var images = new TreeMap<Integer, Texture.Png>();
+                var images = new TreeMap<Integer, EquipmentTexture.Png>();
                 for (var binding : batch.bindings()) {
                     images.put(binding, replacements.getOrDefault(binding, layer.images().get(binding)));
                 }
@@ -470,7 +488,7 @@ public final class Equipment {
             }
         }
 
-        private @Nullable JsonObject trimSelector(Channel channel, List<Geometry.Batch> batches) {
+        private @Nullable JsonObject trimSelector(SlotLayout slotLayout, List<EquipmentGeometry.Batch> batches) {
             var cases = new JsonArray();
             var covered = compiler.trimGeometry.computeIfAbsent(batches, ignored -> new HashMap<>());
             trims.forEach((pattern, masks) -> {
@@ -481,7 +499,8 @@ public final class Equipment {
                         .map(batch -> batch.overlay(index))
                         .toList());
                     for (var batch : targets) {
-                        texture.masks().forEach((shade, png) -> models.add(compiler.model(batch, Map.of(0, png), channel.color() + shade)));
+                        texture.masks().forEach((shade, png) ->
+                            models.add(compiler.model(batch, Map.of(0, png), slotLayout.colorOffset() + shade)));
                     }
                 });
                 if (!models.isEmpty()) {
@@ -489,7 +508,7 @@ public final class Equipment {
                     cases.add(object("when", value, "model", compiler.pack.composite(models)));
                 }
             });
-            return cases.isEmpty() ? null : compiler.pack.select(channel.string() + 1, cases);
+            return cases.isEmpty() ? null : compiler.pack.select(slotLayout.stringOffset() + TRIM_OFFSET, cases);
         }
     }
 }

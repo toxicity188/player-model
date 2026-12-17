@@ -8,7 +8,7 @@
 package io.github.toxicity188.playermodel.model;
 
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Layout;
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -34,7 +34,7 @@ public final class CompiledParts {
      */
     public static final CompiledParts EMPTY = new CompiledParts(Map.of(), null, Map.of(), Map.of());
 
-    private final Map<PlayerLimb, Layout> layouts;
+    private final Map<PlayerLimb, CustomModelDataLayout> layouts;
     private final EquipmentSlot slot;
     private final boolean composite;
     private final Map<PlayerLimb, ModelData> parts;
@@ -51,7 +51,7 @@ public final class CompiledParts {
      */
     @ApiStatus.Internal
     public CompiledParts(
-        Map<PlayerLimb, Layout> layouts,
+        Map<PlayerLimb, CustomModelDataLayout> layouts,
         @Nullable EquipmentSlot slot,
         Map<PlayerLimb, ModelData> parts,
         Map<Wing, ModelData> wings
@@ -60,7 +60,7 @@ public final class CompiledParts {
     }
 
     private CompiledParts(
-        Map<PlayerLimb, Layout> layouts,
+        Map<PlayerLimb, CustomModelDataLayout> layouts,
         @Nullable EquipmentSlot slot,
         Map<PlayerLimb, ModelData> parts,
         Map<Wing, ModelData> wings,
@@ -114,21 +114,21 @@ public final class CompiledParts {
                 if (part == null) continue;
                 if (colors == null) {
                     if (base == null) {
-                        colors = new Integer[layout.colors()];
-                        Arrays.fill(colors, 0xFFFFFF);
-                        flags = new Boolean[layout.overlays()];
+                        colors = new Integer[layout.skinColorOffset()];
+                        Arrays.fill(colors, CustomModelDataLayout.NEUTRAL_TINT);
+                        flags = new Boolean[layout.overlayFlagOffset()];
                         Arrays.fill(flags, false);
                     } else {
                         colors = base.colors().toArray(Integer[]::new);
                         flags = base.flags().toArray(Boolean[]::new);
                     }
-                    strings = new String[layout.slots().size() * 3];
+                    strings = new String[layout.slots().size() * CustomModelDataLayout.STRINGS_PER_SLOT];
                     Arrays.fill(strings, "");
                 }
-                var channel = layout.slots().get(layer.slot);
-                flags[channel.flag()] = true;
-                for (int i = channel.color(); i < part.colors().size(); i++) colors[i] = part.colors().get(i);
-                for (int i = channel.string(); i < part.strings().size(); i++) strings[i] = part.strings().get(i);
+                var slotLayout = layout.slots().get(layer.slot);
+                flags[slotLayout.flagIndex()] = true;
+                for (int i = slotLayout.colorOffset(); i < part.colors().size(); i++) colors[i] = part.colors().get(i);
+                for (int i = slotLayout.stringOffset(); i < part.strings().size(); i++) strings[i] = part.strings().get(i);
                 length = Math.max(length, part.strings().size());
             }
             if (colors != null) {

@@ -36,11 +36,19 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
  * @hidden
  */
 @ApiStatus.Internal
-public final class Inputs {
+public final class AssetReader {
+    /**
+     * Maximum bytes accepted for one model, image or metadata document.
+     * @hidden
+     */
     public static final int LIMIT = 8 * 1024 * 1024;
+    /** Maximum combined nesting depth of JSON arrays and objects. */
+    private static final int MAX_JSON_DEPTH = 128;
+    /** Maximum PNG width or height in pixels, checked before decoding. */
+    private static final int MAX_PNG_SIZE = 2048;
     public static final Gson DEFAULT_GSON = new GsonBuilder().disableHtmlEscaping().create();
 
-    private Inputs() {}
+    private AssetReader() {}
 
     public static byte[] read(InputStream source, int limit) throws IOException {
         var bytes = source.readNBytes(limit + 1);
@@ -78,7 +86,7 @@ public final class Inputs {
         }
 
         private void enter() throws MalformedJsonException {
-            if (++depth > 128) throw new MalformedJsonException("JSON nesting limit reached at " + getPath());
+            if (++depth > MAX_JSON_DEPTH) throw new MalformedJsonException("JSON nesting limit reached at " + getPath());
         }
 
         @Override
@@ -114,14 +122,14 @@ public final class Inputs {
         }
     }
 
-    public static BufferedImage image(byte[] bytes) {
+    public static BufferedImage decodePng(byte[] bytes) {
         if (bytes.length > LIMIT) throw new IllegalArgumentException("Oversized PNG");
         var reader = ImageIO.getImageReadersByFormatName("png").next();
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             reader.setInput(input);
             int width = reader.getWidth(0);
             int height = reader.getHeight(0);
-            if (width < 1 || height < 1 || width > 2048 || height > 2048) {
+            if (width < 1 || height < 1 || width > MAX_PNG_SIZE || height > MAX_PNG_SIZE) {
                 throw new IllegalArgumentException("Invalid PNG dimensions " + width + "x" + height);
             }
             return reader.read(0);
@@ -132,7 +140,7 @@ public final class Inputs {
         }
     }
 
-    public static byte[] png(BufferedImage image) {
+    public static byte[] encodePng(BufferedImage image) {
         var bytes = new ByteArrayOutputStream();
         try (var output = new MemoryCacheImageOutputStream(bytes)) {
             ImageIO.write(image, "png", output);

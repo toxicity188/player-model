@@ -11,7 +11,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout;
 import io.github.toxicity188.playermodel.model.DisplayContext;
 import org.jetbrains.annotations.ApiStatus;
 
@@ -32,22 +33,33 @@ import java.util.function.UnaryOperator;
  * @hidden
  */
 @ApiStatus.Internal
-public final class Pack {
+public final class PackBuilder {
+    /**
+     * Center of an item model along each axis, in model units.
+     * @hidden
+     */
+    public static final int MODEL_CENTER = 8;
+    /**
+     * Full texture extent on each Minecraft item face UV axis, independent of PNG resolution.
+     * @hidden
+     */
+    public static final int UV_SIZE = 16;
+
     public final Gson gson;
     public final boolean omitMinecraftNamespace;
     private final Map<String, PackResource> entries = new TreeMap<>();
     private final String namespace;
-    private final Naming naming;
+    private final PackNaming naming;
     private final List<DisplayContext> displayContexts;
 
-    public Pack(
+    public PackBuilder(
         String namespace,
         List<DisplayContext> displayContexts,
-        Naming naming,
+        PackNaming naming,
         Gson gson,
         boolean omitMinecraftNamespace
     ) {
-        this.gson = Inputs.schema(gson);
+        this.gson = AssetReader.schema(gson);
         this.omitMinecraftNamespace = omitMinecraftNamespace;
         this.namespace = namespace;
         this.naming = naming;
@@ -63,7 +75,7 @@ public final class Pack {
      * @hidden
      */
     @ApiStatus.Internal
-    public record Naming(
+    public record PackNaming(
         UnaryOperator<String> textures,
         UnaryOperator<String> models,
         UnaryOperator<String> items
@@ -71,9 +83,9 @@ public final class Pack {
         // BetterModel v3 PackObfuscator.Order uses this exact alphabet and writes low digits first.
         private static final String ALPHABET = "abcdefghijkmnlopqrstuvwxyz0123456789";
 
-        public static Naming defaults(boolean obfuscate) {
-            if (obfuscate) return new Naming(order(), order(), order());
-            return new Naming(UnaryOperator.identity(), UnaryOperator.identity(), UnaryOperator.identity());
+        public static PackNaming defaults(boolean obfuscate) {
+            if (obfuscate) return new PackNaming(order(), order(), order());
+            return new PackNaming(UnaryOperator.identity(), UnaryOperator.identity(), UnaryOperator.identity());
         }
 
         private static UnaryOperator<String> order() {
@@ -101,7 +113,7 @@ public final class Pack {
                 case String text -> result.addProperty(name, text);
                 case Number number -> result.addProperty(name, number);
                 // Geometry literals use the Minecraft schema even with custom scalar adapters.
-                case null, default -> result.add(name, Inputs.DEFAULT_GSON.toJsonTree(value));
+                case null, default -> result.add(name, AssetReader.DEFAULT_GSON.toJsonTree(value));
             }
         }
         return result;
@@ -134,7 +146,7 @@ public final class Pack {
     }
 
     public JsonObject tint(int index) {
-        return object("type", minecraft("custom_model_data"), "index", index, "default", 0xFFFFFF);
+        return object("type", minecraft("custom_model_data"), "index", index, "default", CustomModelDataLayout.NEUTRAL_TINT);
     }
 
     public JsonObject select(int index, JsonArray cases) {

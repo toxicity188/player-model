@@ -15,10 +15,10 @@ import io.github.toxicity188.playermodel.PlayerModel;
 import io.github.toxicity188.playermodel.PlayerModelTest;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.CompiledParts;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinType;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,7 @@ class VanillaTest {
         var image = new BufferedImage(8, 1, BufferedImage.TYPE_BYTE_GRAY);
         for (int i = 0; i < 8; i++) image.getRaster().setSample(i, 0, 0, 224 - 32 * i);
         assertEquals(List.of(0xE0E0E0, 0xC0C0C0, 0xA0A0A0, 0x808080, 0x606060, 0x404040, 0x202020, 0),
-            Vanilla.palette(Inputs.image(Inputs.png(image))));
+            VanillaEquipmentCompiler.palette(AssetReader.decodePng(AssetReader.encodePng(image))));
     }
 
     @Test
@@ -60,7 +60,7 @@ class VanillaTest {
         var files = new HashMap<String, byte[]>();
         var image = new BufferedImage(8, 1, BufferedImage.TYPE_INT_ARGB);
         for (int x = 0; x < 8; x++) image.setRGB(x, 0, 0xFF000000 | x + 1);
-        var png = Inputs.png(image);
+        var png = AssetReader.encodePng(image);
         files.put("assets/test/equipment/nested/suit.json", """
             {"layers":{"humanoid":[{"texture":"test:base","dyeable":{"color_when_undyed":1122867}},
             {"texture":"test:overlay"}],"humanoid_leggings":[{"texture":"test:lower"}]}}
@@ -71,7 +71,7 @@ class VanillaTest {
         files.put("assets/test/textures/palettes/trim/pink.png", png);
         image.setRGB(0, 0, 0x80E0E0E0);
         for (int x = 1; x < 8; x++) image.setRGB(x, 0, 0);
-        files.put("assets/test/textures/trims/entity/humanoid/border.png", Inputs.png(image));
+        files.put("assets/test/textures/trims/entity/humanoid/border.png", AssetReader.encodePng(image));
         var builder = PlayerModel.builder().omitMinecraftNamespace(false).vanillaAssets(VanillaAssets.of("26.4", files));
         files.put("assets/test/textures/trims/color_palettes/pink.png", png);
         var duplicate = VanillaAssets.of("1.21.11", files);
@@ -120,7 +120,7 @@ class VanillaTest {
         var other = builder.build().equipment(request.build());
         assertThrows(IllegalArgumentException.class, () -> CompiledParts.compose(skin, other));
         var layers = model.resources().stream().filter(file -> file.path().endsWith("/limb/left_foreleg.json"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models"))
+            .map(file -> AssetReader.json(file.bytes()).getAsJsonObject("model").getAsJsonArray("models"))
             .findFirst().orElseThrow();
         assertEquals(3, layers.size());
         for (int i = 0; i < layers.size(); i++) {
@@ -140,7 +140,7 @@ class VanillaTest {
         assertEquals(List.of(0xABCDEF, 1, 2, 3, 4, 5, 6, 7, 8), chest.colors());
         assertEquals(List.of("test:nested/suit", "test:border"), chest.strings());
         assertTrue(model.resources().stream().filter(file -> file.path().endsWith(".png"))
-            .anyMatch(file -> Inputs.image(file.bytes()).getRGB(0, 0) == 0x80FFFFFF));
+            .anyMatch(file -> AssetReader.decodePng(file.bytes()).getRGB(0, 0) == 0x80FFFFFF));
         assertThrows(IllegalArgumentException.class, () -> model.equipment(dyed.slot(EquipmentSlot.LEGS).build()));
         var error = assertThrows(IllegalArgumentException.class, () -> builder.vanillaAssets(VanillaAssets.of("26.4", files)).build());
         assertTrue(error.getMessage().contains("base.png"));
@@ -155,11 +155,11 @@ class VanillaTest {
         var palette = ResourceKey.parse("test:shared");
         var body = new BufferedImage(16, 8, BufferedImage.TYPE_INT_ARGB);
         var square = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
-        var original = Inputs.png(body);
+        var original = AssetReader.encodePng(body);
         body.setRGB(0, 0, 0xFFFFFFFF);
         square.setRGB(0, 0, 0xFFFFFFFF);
-        var replacement = Inputs.png(body);
-        var mask = Inputs.png(square);
+        var replacement = AssetReader.encodePng(body);
+        var mask = AssetReader.encodePng(square);
         var files = Map.of(
             "assets/test/equipment/suit.json",
             """
@@ -205,10 +205,10 @@ class VanillaTest {
             "assets/minecraft/equipment/nested/suit.json",
             "{\"layers\":{\"humanoid\":[{\"texture\":\"base\"}]}}".getBytes(StandardCharsets.UTF_8),
             "assets/minecraft/textures/entity/equipment/humanoid/base.png",
-            Inputs.png(image)
+            AssetReader.encodePng(image)
         );
         image.setRGB(0, 0, 0xFFFFFFFF);
-        var png = Inputs.png(image);
+        var png = AssetReader.encodePng(image);
         var builder = PlayerModel.builder()
             .namespace("minecraft")
             .vanillaAssets(VanillaAssets.of("26.4", files))
@@ -230,7 +230,7 @@ class VanillaTest {
             assertEquals("minecraft", head.itemModel().namespace());
             var item = model.resources().stream()
                 .filter(file -> file.path().equals("assets/minecraft/items/" + head.itemModel().path() + ".json"))
-                .map(file -> Inputs.json(file.bytes()).getAsJsonObject("model"))
+                .map(file -> AssetReader.json(file.bytes()).getAsJsonObject("model"))
                 .findFirst().orElseThrow();
             item = item.getAsJsonArray("models").get(1).getAsJsonObject().getAsJsonObject("on_true");
             var branch = item.getAsJsonArray("cases").get(0).getAsJsonObject();
@@ -271,9 +271,9 @@ class VanillaTest {
         var base = "assets/extra/textures/entity/equipment/humanoid/cloth.png";
         var files = new HashMap<String, byte[]>();
         files.put(path, "{\"layers\":{\"humanoid\":[{\"texture\":\"extra:cloth\"}]}}".getBytes(StandardCharsets.UTF_8));
-        files.put(base, Inputs.png(new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB)));
+        files.put(base, AssetReader.encodePng(new BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB)));
         files.put("assets/extra/textures/trims/entity/humanoid/custom.png", files.get(base));
-        files.put("assets/extra/textures/palettes/trim/custom.png", Inputs.png(new BufferedImage(8, 1, BufferedImage.TYPE_INT_RGB)));
+        files.put("assets/extra/textures/palettes/trim/custom.png", AssetReader.encodePng(new BufferedImage(8, 1, BufferedImage.TYPE_INT_RGB)));
         try (var zip = new ZipOutputStream(Files.newOutputStream(jar))) {
             zip.putNextEntry(new ZipEntry("version.json"));
             zip.write("{\"id\":\"26.4\"}".getBytes(StandardCharsets.UTF_8));
@@ -319,7 +319,7 @@ class VanillaTest {
                 path,
                 json.getBytes(StandardCharsets.UTF_8),
                 "assets/test/textures/entity/equipment/humanoid/base.png",
-                Inputs.png(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB))
+                AssetReader.encodePng(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB))
             );
             var builder = PlayerModel.builder().vanillaAssets(VanillaAssets.of("26.4", files));
             var error = assertThrows(IllegalArgumentException.class, builder::build, layer);
@@ -335,11 +335,11 @@ class VanillaTest {
         var count = new AtomicInteger();
         var jar = "local client".getBytes(StandardCharsets.UTF_8);
         var version = "1.21.6";
-        var metadata = Pack.object("id", version, "downloads", Pack.object("client", Pack.object(
-            "url", base + "/client", "sha1", Pack.digest("SHA-1", jar), "size", jar.length
+        var metadata = PackBuilder.object("id", version, "downloads", PackBuilder.object("client", PackBuilder.object(
+            "url", base + "/client", "sha1", PackBuilder.digest("SHA-1", jar), "size", jar.length
         ))).toString().getBytes(StandardCharsets.UTF_8);
-        var manifest = Pack.object("versions", List.of(Pack.object(
-            "id", version, "url", base + "/metadata", "sha1", Pack.digest("SHA-1", metadata)
+        var manifest = PackBuilder.object("versions", List.of(PackBuilder.object(
+            "id", version, "url", base + "/metadata", "sha1", PackBuilder.digest("SHA-1", metadata)
         ))).toString().getBytes(StandardCharsets.UTF_8);
         var responses = new HashMap<>(Map.of("/manifest", manifest, "/metadata", metadata, "/client", jar));
         host.createContext("/", exchange -> {
@@ -384,7 +384,7 @@ class VanillaTest {
             assertEquals("bad", Files.readString(path));
             assertThrows(UncheckedIOException.class, () -> VanillaAssets.download(version, cache, gson, http, base.resolve("/missing")));
             assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("1.21.4", cache, gson, http, endpoint));
-            var mismatch = Inputs.json(manifest);
+            var mismatch = AssetReader.json(manifest);
             mismatch.getAsJsonArray("versions").get(0).getAsJsonObject().addProperty("id", "26.3");
             responses.put("/manifest", mismatch.toString().getBytes(StandardCharsets.UTF_8));
             var error = assertThrows(UncheckedIOException.class, () -> VanillaAssets.download("26.3", cache, gson, http, endpoint));

@@ -7,6 +7,7 @@
 
 package io.github.toxicity188.playermodel.model;
 
+import io.github.toxicity188.playermodel.internal.CustomModelDataLayout;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
@@ -73,6 +74,8 @@ public record ModelData(
      */
     @ApiStatus.Internal
     public static void checkColor(int value) {
-        if ((value & ~0xFFFFFF) != 0) throw new IllegalArgumentException("Expected 24-bit RGB, got " + value);
+        if ((value & ~CustomModelDataLayout.RGB_MASK) != 0) {
+            throw new IllegalArgumentException("Expected 24-bit RGB, got " + value);
+        }
     }
 }

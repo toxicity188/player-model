@@ -12,11 +12,11 @@ import com.google.gson.JsonObject;
 import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData;
 import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Group;
 import io.github.toxicity188.playermodel.blockbench.data.BlockbenchData.Properties;
-import io.github.toxicity188.playermodel.equipment.Equipment;
+import io.github.toxicity188.playermodel.equipment.EquipmentGeometry;
+import io.github.toxicity188.playermodel.equipment.EquipmentRegistry.EquipmentCompiler;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.equipment.Geometry;
-import io.github.toxicity188.playermodel.equipment.Texture;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.equipment.EquipmentTexture;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
 import io.github.toxicity188.playermodel.model.RotationMode;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
@@ -44,7 +44,10 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static io.github.toxicity188.playermodel.pack.Pack.object;
+import static io.github.toxicity188.playermodel.internal.CustomModelDataLayout.NEUTRAL_TINT;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.MODEL_CENTER;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.UV_SIZE;
+import static io.github.toxicity188.playermodel.pack.PackBuilder.object;
 
 /**
  * Emits limb-local equipment from resolved Blockbench nodes.
@@ -52,16 +55,35 @@ import static io.github.toxicity188.playermodel.pack.Pack.object;
  * @hidden
  */
 @ApiStatus.Internal
-public final class Blockbench {
+public final class BlockbenchCompiler {
+    /** File suffix removed when deriving equipment keys from relative paths. */
+    private static final String MODEL_SUFFIX = ".bbmodel";
+    /** Maximum directory traversal depth below the assets root. */
+    private static final int MAX_DEPTH = 64;
+    /** Lowest allowed coordinate of an item element, in model units. */
+    private static final int MIN_COORDINATE = -16;
+    /** Highest allowed coordinate of an item element, in model units. */
+    private static final int MAX_COORDINATE = 32;
+    /** Number of coordinates in a face rectangle, two UV pairs. */
+    private static final int UV_COORDINATES = 4;
+    /** Conversion factor for the Euler angles written to model JSON. */
+    private static final double DEGREES_PER_RADIAN = 180 / Math.PI;
+    /** Absolute cosine threshold for the singular case of ZYX element rotations. */
+    private static final double ELEMENT_SINGULARITY = 1e-8;
+    /** Minimum absolute angle in degrees that warrants an element rotation. */
+    private static final double MIN_ROTATION = 1e-9;
+    /** Matrix projection threshold for the singular case of XYZ display rotations. */
+    private static final double DISPLAY_SINGULARITY = 1e-10;
+
     private static final Set<String> FACES = Set.of("north", "south", "east", "west", "up", "down");
     private static final String PNG = "data:image/png;base64,";
     private static final Map<String, PlayerLimb> TAGS = Arrays.stream(PlayerLimb.values())
         .collect(Collectors.toUnmodifiableMap(PlayerLimb::tag, limb -> limb));
     private static final Pattern TRIM = Pattern.compile("trim\\.([0-9]+)\\.(.+)\\.png");
-    private final Map<Integer, Geometry.UV> textures = new TreeMap<>();
+    private final Map<Integer, EquipmentGeometry.UV> textures = new TreeMap<>();
     private final Map<PlayerLimb, List<Cube>> parts = new EnumMap<>(PlayerLimb.class);
 
-    private record Overlay(
+    private record TrimBinding(
         ResourceKey pattern,
         int binding,
         byte[] png
@@ -76,32 +98,36 @@ public final class Blockbench {
     ) {
         Vector3d local(Quaterniond fixed) {
             if (fixed.x == 0 && fixed.y == 0 && fixed.z == 0) return center;
-            var point = new Vector3d(center).sub(8, 8, 8);
-            return fixed.transformInverse(point).add(8, 8, 8);
+            var point = new Vector3d(center).sub(MODEL_CENTER, MODEL_CENTER, MODEL_CENTER);
+            return fixed.transformInverse(point).add(MODEL_CENTER, MODEL_CENTER, MODEL_CENTER);
         }
 
         boolean fits(Vector3d point) {
             return point.isFinite()
-                && point.x - half.x >= -16 && point.y - half.y >= -16 && point.z - half.z >= -16
-                && point.x + half.x <= 32 && point.y + half.y <= 32 && point.z + half.z <= 32;
+                && point.x - half.x >= MIN_COORDINATE
+                && point.y - half.y >= MIN_COORDINATE
+                && point.z - half.z >= MIN_COORDINATE
+                && point.x + half.x <= MAX_COORDINATE
+                && point.y + half.y <= MAX_COORDINATE
+                && point.z + half.z <= MAX_COORDINATE;
         }
     }
 
-    public static void directory(Equipment.Compiler compiler, Path directory) {
+    public static void compileDirectory(EquipmentCompiler compiler, Path directory) {
         try {
             var root = directory.toRealPath();
             var assets = root.resolve("assets");
             if (!Files.isDirectory(assets) || Files.isSymbolicLink(assets)) throw new IOException("Invalid assets root");
-            try (var paths = Files.walk(assets, 64)) {
+            try (var paths = Files.walk(assets, MAX_DEPTH)) {
                 for (var file : paths.sorted().toList()) {
                     var path = assets.relativize(file);
                     if (Files.isSymbolicLink(file)) throw new IOException("Symbolic link " + path);
                     if (path.getNameCount() < 3 || !path.getName(1).toString().equals("equipment")
-                        || !file.toString().endsWith(".bbmodel")) {
+                        || !file.toString().endsWith(MODEL_SUFFIX)) {
                         continue;
                     }
                     var name = path.subpath(2, path.getNameCount()).toString().replace('\\', '/');
-                    var key = ResourceKey.of(path.getName(0).toString(), name.substring(0, name.length() - 8));
+                    var key = ResourceKey.of(path.getName(0).toString(), name.substring(0, name.length() - MODEL_SUFFIX.length()));
                     compile(compiler, key, read(root, file), root, file);
                 }
             }
@@ -114,37 +140,37 @@ public final class Blockbench {
         var real = file.toRealPath();
         if (!real.startsWith(root) || !Files.isRegularFile(real)) throw new IOException("Unauthorized file " + file);
         try (var stream = Files.newInputStream(real)) {
-            return Inputs.read(stream, Inputs.LIMIT);
+            return AssetReader.read(stream, AssetReader.LIMIT);
         }
     }
 
-    public static void compile(Equipment.Compiler compiler, ResourceKey key, byte[] bytes) {
+    public static void compile(EquipmentCompiler compiler, ResourceKey key, byte[] bytes) {
         compile(compiler, key, bytes, null, null);
     }
 
     private static void compile(
-        Equipment.Compiler compiler,
+        EquipmentCompiler compiler,
         ResourceKey key,
         byte[] bytes,
         @Nullable Path root,
         @Nullable Path file
     ) {
         try {
-            new Blockbench(compiler, key, BlockbenchData.parse(compiler.gson(), bytes), root, file);
+            new BlockbenchCompiler(compiler, key, BlockbenchData.parse(compiler.gson(), bytes), root, file);
         } catch (IOException | RuntimeException e) {
             throw new IllegalArgumentException("Parsing " + key + (file == null ? "" : " at " + file) + ": " + e.getMessage(), e);
         }
     }
 
-    private Blockbench(
-        Equipment.Compiler compiler,
+    private BlockbenchCompiler(
+        EquipmentCompiler compiler,
         ResourceKey key,
         BlockbenchData data,
         @Nullable Path root,
         @Nullable Path file
     ) throws IOException {
         var images = new TreeMap<Integer, byte[]>();
-        var overlays = new ArrayList<Overlay>();
+        var trimBindings = new ArrayList<TrimBinding>();
         var resolution = data.resolution();
         for (int index = 0; index < data.textures().size(); index++) {
             var texture = data.textures().get(index);
@@ -165,18 +191,18 @@ public final class Blockbench {
             var trim = TRIM.matcher(Objects.requireNonNullElse(texture.name(), ""));
             if (trim.matches()) {
                 var pattern = ResourceKey.of(key.namespace(), trim.group(2));
-                overlays.add(new Overlay(pattern, Integer.parseInt(trim.group(1)), bytes));
+                trimBindings.add(new TrimBinding(pattern, Integer.parseInt(trim.group(1)), bytes));
                 continue;
             }
-            Inputs.image(bytes);
+            AssetReader.decodePng(bytes);
             images.put(index, bytes);
             double width = texture.uvWidth() != null ? texture.uvWidth() : resolution.width();
             double height = texture.uvHeight() != null ? texture.uvHeight() : resolution.height();
             if (width < 1 || height < 1) throw new IllegalArgumentException("Invalid UV resolution");
-            textures.put(index, new Geometry.UV(width, height));
+            textures.put(index, new EquipmentGeometry.UV(width, height));
         }
         if (data.outliner().isEmpty()) throw new IllegalArgumentException("No equipment slots");
-        var layers = List.of(Texture.of(images, 0xFFFFFF));
+        var layers = List.of(EquipmentTexture.of(images, NEUTRAL_TINT));
         var used = new HashSet<Integer>();
         for (var node : data.outliner()) {
             if (!(node instanceof Group group)) {
@@ -193,7 +219,7 @@ public final class Blockbench {
             parts.clear();
             walk(group, null, new Matrix4d(), false);
             if (parts.isEmpty()) throw new IllegalArgumentException("No visible cubes in " + slot);
-            var geometry = new Geometry();
+            var geometry = new EquipmentGeometry();
             parts.forEach((limb, cubes) -> {
                 var placements = compiler.rotationMode() == RotationMode.LEGACY ? CubeRotationGroups.group(cubes) : null;
                 var batches = new LinkedHashMap<Quaterniond, JsonArray>();
@@ -208,21 +234,21 @@ public final class Blockbench {
                         throw new IllegalArgumentException(limb + " cube " + cube.source.properties().uuid() + ": " + e.getMessage(), e);
                     }
                 }
-                var groups = new ArrayList<Geometry.Batch>();
-                batches.forEach((fixed, elements) -> groups.add(new Geometry.Batch(elements, display(fixed))));
+                var groups = new ArrayList<EquipmentGeometry.Batch>();
+                batches.forEach((fixed, elements) -> groups.add(new EquipmentGeometry.Batch(elements, display(fixed))));
                 geometry.limbs.put(limb, groups);
             });
             used.addAll(geometry.bindings.keySet());
             compiler.define(key, slot, geometry, layers);
-            for (var overlay : overlays) {
-                if (geometry.bindings.containsKey(overlay.binding)) {
-                    compiler.trimTexture(key, slot, overlay.pattern, overlay.binding, overlay.png);
+            for (var trimBinding : trimBindings) {
+                if (geometry.bindings.containsKey(trimBinding.binding)) {
+                    compiler.trimTexture(key, slot, trimBinding.pattern, trimBinding.binding, trimBinding.png);
                 }
             }
         }
-        for (var overlay : overlays) {
-            if (!used.contains(overlay.binding)) {
-                throw new IllegalArgumentException("Unused trim binding #" + overlay.binding + " for " + overlay.pattern);
+        for (var trimBinding : trimBindings) {
+            if (!used.contains(trimBinding.binding)) {
+                throw new IllegalArgumentException("Unused trim binding #" + trimBinding.binding + " for " + trimBinding.pattern);
             }
         }
     }
@@ -290,11 +316,12 @@ public final class Blockbench {
         double inflate = cube.inflate() != null ? cube.inflate() : 0;
         var half = new Vector3d(to).sub(from).mul(0.5).add(inflate, inflate, inflate);
         if (half.x < 0 || half.y < 0 || half.z < 0) throw new IllegalArgumentException("Inverted cube");
-        var center = transform.transformPosition(from.lerp(to, 0.5)).add(8 - limb.x(), 8 - limb.y(), 8);
+        var center = transform.transformPosition(from.lerp(to, 0.5))
+            .add(MODEL_CENTER - limb.x(), MODEL_CENTER - limb.y(), MODEL_CENTER);
         return new Cube(source, center, half, transform, dyed);
     }
 
-    private JsonObject element(Cube cube, @Nullable CubeRotationGroups.Placement placement, Geometry geometry) {
+    private JsonObject element(Cube cube, @Nullable CubeRotationGroups.Placement placement, EquipmentGeometry geometry) {
         var center = placement == null ? cube.center : cube.local(placement.fixed());
         if (!cube.fits(center)) throw new IllegalArgumentException("Cube outside item bounds");
         var faces = new JsonObject();
@@ -307,9 +334,11 @@ public final class Blockbench {
             var texture = textures.get((int) index);
             geometry.bindings.put((int) index, texture);
             var input = face.uv();
-            if (input.size() != 4) throw new IllegalArgumentException("Invalid UV");
+            if (input.size() != UV_COORDINATES) throw new IllegalArgumentException("Invalid UV");
             var uv = new JsonArray();
-            for (int i = 0; i < 4; i++) uv.add(input.get(i) * 16 / (i % 2 == 0 ? texture.width() : texture.height()));
+            for (int i = 0; i < UV_COORDINATES; i++) {
+                uv.add(input.get(i) * UV_SIZE / (i % 2 == 0 ? texture.width() : texture.height()));
+            }
             var result = object("uv", uv, "texture", "#" + (int) index);
             if (cube.dyed) result.addProperty("tintindex", 0);
             double rotation = face.rotation() != null ? face.rotation() : 0;
@@ -335,11 +364,11 @@ public final class Blockbench {
         }
         var transform = cube.transform;
         var angles = transform.getEulerAnglesZYX(new Vector3d());
-        if (Math.abs(Math.cos(angles.y)) < 1e-8) {
+        if (Math.abs(Math.cos(angles.y)) < ELEMENT_SINGULARITY) {
             angles.set(0, Math.copySign(Math.PI / 2, angles.y), Math.atan2(-transform.m10(), transform.m11()));
         }
-        angles.mul(180 / Math.PI);
-        if (Math.max(Math.abs(angles.x), Math.max(Math.abs(angles.y), Math.abs(angles.z))) >= 1e-9) {
+        angles.mul(DEGREES_PER_RADIAN);
+        if (Math.max(Math.abs(angles.x), Math.max(Math.abs(angles.y), Math.abs(angles.z))) >= MIN_ROTATION) {
             result.add("rotation", object("origin", coordinates(center), "x", angles.x, "y", angles.y, "z", angles.z));
         }
         return result;
@@ -349,10 +378,10 @@ public final class Blockbench {
         if (fixed.x == 0 && fixed.y == 0 && fixed.z == 0) return List.of();
         var matrix = new Matrix4d().rotation(fixed);
         var angles = matrix.getEulerAnglesXYZ(new Vector3d());
-        if (Math.hypot(matrix.m00(), matrix.m10()) < 1e-10) {
+        if (Math.hypot(matrix.m00(), matrix.m10()) < DISPLAY_SINGULARITY) {
             angles.set(Math.atan2(matrix.m12(), matrix.m11()), Math.copySign(Math.PI / 2, matrix.m20()), 0);
         }
-        return coordinates(angles.mul(180 / Math.PI));
+        return coordinates(angles.mul(DEGREES_PER_RADIAN));
     }
 
     private static List<Double> coordinates(Vector3d point) {

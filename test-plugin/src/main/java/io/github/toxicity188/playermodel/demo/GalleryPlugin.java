@@ -48,6 +48,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -72,6 +73,47 @@ import javax.imageio.ImageIO;
  * Disposable loopback-only Paper gallery.
  */
 public final class GalleryPlugin extends JavaPlugin implements Listener {
+    /** Model pixels in one block when converting rig pivots to display positions. */
+    public static final int PIXELS_PER_BLOCK = 16;
+    /** Scale that fits vanilla wing geometry to the player rig. */
+    public static final float WING_SCALE = 15f / PIXELS_PER_BLOCK;
+    /** Scale applied to a carved pumpkin in the native head display context. */
+    public static final float HAT_SCALE = 0.59f;
+    /** Scale applied to a skeleton skull in the native head display context. */
+    public static final float SKULL_SCALE = 1.18f;
+    /** Fixed block and sky light levels for comparable display captures. */
+    public static final int FULL_BRIGHTNESS = 15;
+    /** Width and maximum height in pixels of gallery skins and capes. */
+    public static final int IMAGE_SIZE = 64;
+    /** Height in pixels of rectangular capes and legacy skins. */
+    public static final int SHORT_HEIGHT = 32;
+
+    /** Loopback interface shared by the pack and texture endpoints. */
+    private static final String HOST = "127.0.0.1";
+    /** Local HTTP port used by the gallery verification scripts. */
+    private static final int PORT = 25585;
+    /** Origin advertised to the local client for all gallery resources. */
+    public static final String BASE_URL = "http://" + HOST + ":" + PORT;
+    /** Path of the static gallery pack on the local server. */
+    private static final String PACK_PATH = "/gallery.zip";
+    /** Skin texture path used by the BetterModel reference profile. */
+    static final String SKIN_PATH = "/skin.png";
+    /** Cape texture path used by the BetterModel reference profile. */
+    static final String CAPE_PATH = "/cape.png";
+
+    /** Distance in blocks from the gallery center to the perimeter walls. */
+    private static final int ROOM_RADIUS = 8;
+    /** World Y coordinate of the models' feet, just above the floor. */
+    private static final int BASE_Y = 100;
+    /** Width of one cape face and its adjacent edge in texture pixels. */
+    private static final int CAPE_PANEL_WIDTH = 11;
+    /** Number of texture rows occupied by the cape and its top edge. */
+    private static final int CAPE_ROWS = 17;
+    /** Red RGB dye shared by the crest and leather samples. */
+    private static final int RED_DYE = 0xE62735;
+    /** Elbow and knee bend in radians for the joint alignment scene. */
+    private static final float JOINT_BEND = (float) (Math.PI / 2);
+
     private static final List<String> RPG = List.of("aegis", "ranger", "arcanist");
     private static final ResourceKey DUSK = ResourceKey.parse("rpg:dusk");
     private static final ResourceKey GOLD = ResourceKey.parse("gold");
@@ -138,20 +180,20 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 bare = model.skin(wide, SkinType.CLASSIC, Set.of());
                 alex = model.skin(playerSkin(jar, "slim/alex"), SkinType.SLIM);
             }
-            host = HttpServer.create(new InetSocketAddress("127.0.0.1", 25585), 0);
+            host = HttpServer.create(new InetSocketAddress(HOST, PORT), 0);
             var skinBytes = new ByteArrayOutputStream();
             ImageIO.write(skin, "png", skinBytes);
-            host.createContext("/skin.png", exchange -> {
+            host.createContext(SKIN_PATH, exchange -> {
                 try (exchange) {
-                    exchange.sendResponseHeaders(200, skinBytes.size());
+                    exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, skinBytes.size());
                     skinBytes.writeTo(exchange.getResponseBody());
                 }
             });
             var capeBytes = new ByteArrayOutputStream();
             ImageIO.write(sampleCape(), "png", capeBytes);
-            host.createContext("/cape.png", exchange -> {
+            host.createContext(CAPE_PATH, exchange -> {
                 try (exchange) {
-                    exchange.sendResponseHeaders(200, capeBytes.size());
+                    exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, capeBytes.size());
                     capeBytes.writeTo(exchange.getResponseBody());
                 }
             });
@@ -180,12 +222,13 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
 
     /** Creates an asymmetric RGB fixture shared with the legacy renderer. */
     public static BufferedImage sampleCape() {
-        var image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < 17; y++) {
-            for (int x = 0; x < 22; x++) {
-                int rgb = x < 11 ? 0x176C98 : 0x9B2042;
-                if (x % 11 == 1 || y == 16 || y == 1) rgb = 0xFFD754;
-                if (x % 11 == 3 && y < 9 || y == 8 && x % 11 < 7) rgb = 0xF4F4ED;
+        var image = new BufferedImage(IMAGE_SIZE, SHORT_HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < CAPE_ROWS; y++) {
+            for (int x = 0; x < 2 * CAPE_PANEL_WIDTH; x++) {
+                int u = x % CAPE_PANEL_WIDTH;
+                int rgb = x < CAPE_PANEL_WIDTH ? 0x176C98 : 0x9B2042;
+                if (u == 1 || y == CAPE_ROWS - 1 || y == 1) rgb = 0xFFD754;
+                if (u == 3 && y < 9 || y == 8 && u < 7) rgb = 0xF4F4ED;
                 image.setRGB(x, y, 0xFF000000 | rgb);
             }
         }
@@ -233,9 +276,9 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         var pack = bytes.toByteArray();
         hash = MessageDigest.getInstance("SHA-1").digest(pack);
         getLogger().info("Gallery SHA-1 " + HexFormat.of().formatHex(hash));
-        host.createContext("/gallery.zip", exchange -> {
+        host.createContext(PACK_PATH, exchange -> {
             try (exchange) {
-                exchange.sendResponseHeaders(200, pack.length);
+                exchange.sendResponseHeaders(HttpURLConnection.HTTP_OK, pack.length);
                 exchange.getResponseBody().write(pack);
             }
         });
@@ -276,7 +319,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 return;
             }
             ready.remove(player.getUniqueId());
-            player.setResourcePack(packId, "http://127.0.0.1:25585/gallery.zip", hash, Component.text("Load gallery"), false);
+            player.setResourcePack(packId, BASE_URL + PACK_PATH, hash, Component.text("Load gallery"), false);
             return;
         }
         if (action.equals("clear")) {
@@ -347,16 +390,16 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         player.setPlayerTime(6000, false);
         player.setPlayerWeather(WeatherType.CLEAR);
         var world = player.getWorld();
-        for (int x = -8; x <= 8; x++) {
-            for (int z = -8; z <= 8; z++) {
-                world.getBlockAt(x, 99, z).setType(Material.SMOOTH_QUARTZ, false);
-                if (Math.abs(z) == 8 || Math.abs(x) == 8) {
-                    for (int y = 100; y < 106; y++) world.getBlockAt(x, y, z).setType(Material.GRAY_CONCRETE, false);
+        for (int x = -ROOM_RADIUS; x <= ROOM_RADIUS; x++) {
+            for (int z = -ROOM_RADIUS; z <= ROOM_RADIUS; z++) {
+                world.getBlockAt(x, BASE_Y - 1, z).setType(Material.SMOOTH_QUARTZ, false);
+                if (Math.abs(z) == ROOM_RADIUS || Math.abs(x) == ROOM_RADIUS) {
+                    for (int y = BASE_Y; y < BASE_Y + 6; y++) world.getBlockAt(x, y, z).setType(Material.GRAY_CONCRETE, false);
                 }
             }
         }
         camera(player, "front");
-        var base = new Location(world, 0, 100, 0);
+        var base = new Location(world, 0, BASE_Y, 0);
         var scenes = switch (action) {
             case "gallery", "rpg" -> RPG;
             case "rpg_dusk", "rpg_dye", "rpg_trim", "rpg_slim" -> {
@@ -421,7 +464,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         player.teleport(new Location(
             player.getWorld(),
             distance * Math.sin(angle),
-            101 - player.getEyeHeight(),
+            BASE_Y + 1 - player.getEyeHeight(),
             -distance * Math.cos(angle),
             yaw,
             0
@@ -501,7 +544,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         if (scene.startsWith("rotation_")) {
             var source = scene.equals("rotation_xyz") ? model : baseline;
             var crest = EquipmentData.builder().asset(ResourceKey.parse("example:crest"))
-                .slot(EquipmentSlot.HEAD).color(0xE62735).build();
+                .slot(EquipmentSlot.HEAD).color(RED_DYE).build();
             var context = scene.equals("rotation_left")
                 ? ItemDisplay.ItemDisplayTransform.THIRDPERSON_LEFTHAND : ItemDisplay.ItemDisplayTransform.FIXED;
             var body = source == baseline ? baselineSkin : skin;
@@ -516,7 +559,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
         if (scene.equals("pumpkin") || scene.equals("skull")) {
             boolean skull = scene.equals("skull");
             display(
-                base.clone().add(0, (skull ? 30.8 : 26.25) / 16, 0),
+                base.clone().add(0, (skull ? 30.8 : 26.25) / PIXELS_PER_BLOCK, 0),
                 new ItemStack(skull ? Material.SKELETON_SKULL : Material.CARVED_PUMPKIN),
                 new Quaternionf().rotateY(skull ? (float) Math.PI : 0),
                 ItemDisplay.ItemDisplayTransform.HEAD
@@ -529,11 +572,11 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
                 int side = wing == Wing.LEFT ? 1 : -1;
                 float roll = (float) Math.toRadians(scene.equals("folded") ? 15 : 65);
                 display(
-                    base.clone().add(side * 4.6875 / 16, 22.5 / 16, -1.875 / 16),
+                    base.clone().add(side * 4.6875 / PIXELS_PER_BLOCK, 22.5 / PIXELS_PER_BLOCK, -1.875 / PIXELS_PER_BLOCK),
                     item(data, true),
                     new Quaternionf().rotateZ(side * roll).rotateX((float) Math.toRadians(15)),
                     ItemDisplay.ItemDisplayTransform.FIXED,
-                    0.9375f
+                    WING_SCALE
                 );
             });
             return;
@@ -549,7 +592,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
             if (scene.equals("turtle_scute") && slot != EquipmentSlot.HEAD) continue;
             var data = EquipmentData.builder().asset(ResourceKey.parse(asset)).slot(slot);
             switch (scene) {
-                case "red" -> data.color(0xE62735);
+            case "red" -> data.color(RED_DYE);
                 case "blue" -> data.color(0x2868ED);
                 case "sentry", "glint" -> data.trim(ResourceKey.parse("sentry"), ResourceKey.parse("gold"));
                 case "spire" -> data.trim(ResourceKey.parse("spire"), ResourceKey.parse("redstone"));
@@ -585,8 +628,13 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     ) {
         parts.parts().forEach((limb, data) -> {
             var rotation = new Quaternionf();
-            if (bent && limb.name().contains("FORE")) rotation.rotateX(limb.name().endsWith("ARM") ? -1.5707964f : 1.5707964f);
-            display(base.clone().add(-limb.x() / 16, limb.y() / 16, 0), item(data, enchanted.part(limb) != null), rotation, context);
+            if (bent && limb.name().contains("FORE")) rotation.rotateX(limb.name().endsWith("ARM") ? -JOINT_BEND : JOINT_BEND);
+            display(
+                base.clone().add(-limb.x() / PIXELS_PER_BLOCK, limb.y() / PIXELS_PER_BLOCK, 0),
+                item(data, enchanted.part(limb) != null),
+                rotation,
+                context
+            );
         });
     }
 
@@ -608,8 +656,8 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
 
     private void display(Location location, ItemStack item, Quaternionf rotation, ItemDisplay.ItemDisplayTransform context) {
         float scale = switch (item.getType()) {
-            case CARVED_PUMPKIN -> 0.59f;
-            case SKELETON_SKULL -> 1.18f;
+            case CARVED_PUMPKIN -> HAT_SCALE;
+            case SKELETON_SKULL -> SKULL_SCALE;
             default -> 1;
         };
         display(location, item, rotation, context, scale);
@@ -618,7 +666,7 @@ public final class GalleryPlugin extends JavaPlugin implements Listener {
     private void display(Location location, ItemStack item, Quaternionf rotation, ItemDisplay.ItemDisplayTransform context, float scale) {
         displays.add(location.getWorld().spawn(location, ItemDisplay.class, display -> {
             display.setPersistent(false);
-            display.setBrightness(new Display.Brightness(15, 15));
+        display.setBrightness(new Display.Brightness(FULL_BRIGHTNESS, FULL_BRIGHTNESS));
             display.setItemStack(item);
             display.setItemDisplayTransform(context);
             display.setTransformation(new Transformation(new Vector3f(), rotation, new Vector3f(scale), new Quaternionf()));

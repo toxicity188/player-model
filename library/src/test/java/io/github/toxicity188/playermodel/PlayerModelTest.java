@@ -13,10 +13,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import io.github.toxicity188.playermodel.equipment.EquipmentData;
 import io.github.toxicity188.playermodel.equipment.EquipmentSlot;
-import io.github.toxicity188.playermodel.internal.Inputs;
+import io.github.toxicity188.playermodel.internal.AssetReader;
 import io.github.toxicity188.playermodel.model.ModelData;
 import io.github.toxicity188.playermodel.model.PlayerLimb;
-import io.github.toxicity188.playermodel.pack.Pack;
+import io.github.toxicity188.playermodel.pack.PackBuilder;
+import io.github.toxicity188.playermodel.pack.PackBuilder.PackNaming;
 import io.github.toxicity188.playermodel.pack.PackResource;
 import io.github.toxicity188.playermodel.pack.ResourceKey;
 import io.github.toxicity188.playermodel.skin.SkinLayer;
@@ -52,9 +53,9 @@ public class PlayerModelTest {
     void limitsJsonNestingAcrossObjectsAndArrays() {
         var prefix = "{\"a\":" + "[".repeat(126);
         var suffix = "]".repeat(126) + "}";
-        assertDoesNotThrow(() -> Inputs.json((prefix + "{},{}" + suffix).getBytes(StandardCharsets.UTF_8)));
+        assertDoesNotThrow(() -> AssetReader.json((prefix + "{},{}" + suffix).getBytes(StandardCharsets.UTF_8)));
         var deep = (prefix + "{\"b\":[]}" + suffix).getBytes(StandardCharsets.UTF_8);
-        assertThrows(JsonSyntaxException.class, () -> Inputs.json(deep));
+        assertThrows(JsonSyntaxException.class, () -> AssetReader.json(deep));
     }
 
     @Test
@@ -74,7 +75,7 @@ public class PlayerModelTest {
         }
         assertEquals(
             "ce45c33215b381ce427c726bc2fbfd11530d8389de11c06fe9214c286e09e2d6",
-            Pack.digest("SHA-256", data.toString().getBytes(StandardCharsets.UTF_8))
+            PackBuilder.digest("SHA-256", data.toString().getBytes(StandardCharsets.UTF_8))
         );
     }
 
@@ -101,7 +102,7 @@ public class PlayerModelTest {
             }
         }
         var elements = MODEL.resources().stream().filter(file -> file.path().contains("/models/"))
-            .map(file -> Inputs.json(file.bytes()).getAsJsonArray("elements"))
+            .map(file -> AssetReader.json(file.bytes()).getAsJsonArray("elements"))
             .filter(array -> array != null && array.size() == 372).findFirst().orElseThrow();
         var faces = List.of("north", "south", "east", "west", "up", "down");
         int pixel = 0;
@@ -120,7 +121,7 @@ public class PlayerModelTest {
 
     @Test
     void compositePreservesOrderAndOnlyWrapsMultipleModels() {
-        var pack = new Pack("test", List.of(), Pack.Naming.defaults(false), Inputs.DEFAULT_GSON, true);
+        var pack = new PackBuilder("test", List.of(), PackNaming.defaults(false), AssetReader.DEFAULT_GSON, true);
         var models = new JsonArray();
         assertEquals(pack.empty(), pack.composite(models));
         var first = pack.reference("test:one", 4);
@@ -145,7 +146,7 @@ public class PlayerModelTest {
             closed(model);
             var models = model.resources().stream()
                 .filter(file -> file.path().contains("/models/"))
-                .map(file -> Inputs.json(file.bytes()))
+                .map(file -> AssetReader.json(file.bytes()))
                 .toList();
             assertEquals(789, models.stream().filter(json -> json.has("elements")).count());
             assertEquals(binary ? 0 : 780, models.stream().filter(json -> json.has("parent")).count());
@@ -164,7 +165,7 @@ public class PlayerModelTest {
 
     @Test
     void betterModelOrderUsesIndependentNamesAndReusesDigests() {
-        var naming = Pack.Naming.defaults(true);
+        var naming = PackNaming.defaults(true);
         var alphabet = "abcdefghijkmnlopqrstuvwxyz0123456789";
         var names = new HashSet<String>();
         for (int index = 0; index <= 1296; index++) {
@@ -183,7 +184,7 @@ public class PlayerModelTest {
 
     @Test
     void sharedPackAllocatorsSkipExistingNames() {
-        var shared = Pack.Naming.defaults(true);
+        var shared = PackNaming.defaults(true);
         shared.textures().apply("existing");
         shared.models().apply("existing");
         shared.models().apply("another");
@@ -338,12 +339,12 @@ public class PlayerModelTest {
         var pathToCape = "assets/" + cape.namespace() + "/items/" + cape.path() + ".json";
         var item = model.resources().stream().filter(file -> file.path().equals(pathToCape)).findFirst().orElseThrow();
         var references = new HashSet<ResourceKey>();
-        visit(Inputs.json(item.bytes()).get("model"), ref -> references.add(ResourceKey.parse(ref.get("model").getAsString())));
+        visit(AssetReader.json(item.bytes()).get("model"), ref -> references.add(ResourceKey.parse(ref.get("model").getAsString())));
         assertEquals(1, references.size());
         resolved(model).forEach((key, json) -> {
             if (references.contains(key)) return;
             var data = json.toString().getBytes(StandardCharsets.UTF_8);
-            var path = "item/player/" + Pack.digest("SHA-256", data);
+            var path = "item/player/" + PackBuilder.digest("SHA-256", data);
             var file = "assets/" + key.namespace() + "/models/" + path + ".json";
             names.put(key, key.namespace() + ":" + path);
             assertNull(files.put(file, new PackResource(file, data)), file);
@@ -351,7 +352,7 @@ public class PlayerModelTest {
         for (var file : model.resources()) {
             if (file.path().contains("/models/") || file.path().equals(pathToCape)) continue;
             if (file.path().contains("/items/")) {
-                var json = Inputs.json(file.bytes());
+                var json = AssetReader.json(file.bytes());
                 visit(json.get("model"), ref -> {
                     var key = ResourceKey.parse(ref.get("model").getAsString());
                     ref.addProperty("model", requireNonNull(names.get(key)));
@@ -370,7 +371,7 @@ public class PlayerModelTest {
             if (!file.path().contains("/models/")) continue;
             var path = file.path().split("/", 4);
             var key = ResourceKey.of(path[1], path[3].substring(0, path[3].length() - 5));
-            assertNull(models.put(key, Inputs.json(file.bytes())));
+            assertNull(models.put(key, AssetReader.json(file.bytes())));
         }
         var result = new HashMap<ResourceKey, JsonObject>();
         models.forEach((key, json) -> {
@@ -383,7 +384,7 @@ public class PlayerModelTest {
                 // One inheritance level excludes self references and all longer cycles.
                 assertFalse(geometry.has("parent"), parent.toString());
                 uses.merge(parent, 1, Integer::sum);
-                var flat = Pack.object("textures", json.get("textures"), "elements", geometry.get("elements"));
+                var flat = PackBuilder.object("textures", json.get("textures"), "elements", geometry.get("elements"));
                 if (geometry.has("display")) flat.add("display", geometry.get("display"));
                 result.put(key, flat);
             } else {
@@ -404,7 +405,7 @@ public class PlayerModelTest {
         var resolved = resolved(model);
         for (var file : model.resources()) {
             if (!file.path().contains("/items/")) continue;
-            visit(Inputs.json(file.bytes()).get("model"), ref -> {
+            visit(AssetReader.json(file.bytes()).get("model"), ref -> {
                 var key = ResourceKey.parse(ref.get("model").getAsString());
                 assertTrue(resolved.containsKey(key), key.toString());
             });

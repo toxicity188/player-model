@@ -22,7 +22,7 @@ import java.util.TreeMap;
  * @hidden
  */
 @ApiStatus.Internal
-public record Texture(
+public record EquipmentTexture(
     Map<Integer, Png> images,
     @Nullable Integer dye
 ) {
@@ -33,10 +33,10 @@ public record Texture(
      * @param dye optional default RGB
      * @return a layer with content-based image equality
      */
-    public static Texture of(Map<Integer, byte[]> images, @Nullable Integer dye) {
+    public static EquipmentTexture of(Map<Integer, byte[]> images, @Nullable Integer dye) {
         var bindings = new TreeMap<Integer, Png>();
         images.forEach((index, bytes) -> bindings.put(index, new Png(bytes)));
-        return new Texture(bindings, dye);
+        return new EquipmentTexture(bindings, dye);
     }
 
     // Inputs are already owned by the compiler. Hash once, compare bytes on collisions.
